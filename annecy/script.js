@@ -199,12 +199,15 @@ for(let gy=0;gy<=segY;gy++){
   const py=Math.min(gy*step,mosaic.height-1);
   for(let gx=0;gx<=segX;gx++){
     const px=Math.min(gx*step,mosaic.width-1);
-    const h=elevationAtPixel(px,py);
-    const globalX=xMin*TILE_SIZE+px;
-    const globalY=yMin*TILE_SIZE+py;
-    positions[k*3]=(globalX-centerPx.x)*metersPerPixel;
+    const wx=(xMin*TILE_SIZE+px-centerPx.x)*metersPerPixel;
+    const wz=(yMin*TILE_SIZE+py-centerPx.y)*metersPerPixel;
+    let h=elevationAtPixel(px,py);
+    if(inLake(wx,wz)){
+      h=Math.min(h,LAKE_LEVEL-3);
+    }
+    positions[k*3]=wx;
     positions[k*3+1]=(h-BASE_ELEVATION)*exaggeration;
-    positions[k*3+2]=(globalY-centerPx.y)*metersPerPixel;
+    positions[k*3+2]=wz;
     heights[k]=h;
     const col=terrainColor(h);
     colors[k*3]=col.r;
