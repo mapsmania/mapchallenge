@@ -232,6 +232,81 @@ const terrain=new THREE.Mesh(
 terrain.frustumCulled=false;
 scene.add(terrain);
 
+/* ───────── Lake Water Mesh from GeoJSON Rings ───────── */
+const lakeGroup=new THREE.Group();
+lakeGroup.position.y=(LAKE_LEVEL-BASE_ELEVATION)*exaggeration;
+scene.add(lakeGroup);
+
+const waterMeshes=[];
+
+function makeWaterNormals(size=256){
+  const canvas=document.createElement('canvas');
+  canvas.width=size;
+  canvas.height=size;
+  const g=canvas.getContext('2d');
+  const img=g.createImageData(size,size);
+  const d=img.data;
+
+  for(let y=0;y<size;y++){
+    const ny=(y/size)*Math.PI*2;
+    for(let x=0;x<size;x++){
+      const nx=(x/size)*Math.PI*2;
+      const dx=Math.cos(nx*3+Math.sin(ny*2))*0.4+Math.cos(nx*7-ny*5)*0.25;
+      const dy=Math.sin(ny*3+Math.cos(nx*2))*0.4+Math.sin(ny*7+nx*5)*0.25;
+      const idx=(y*size+x)*4;
+      d[idx]=Math.round((dx*0.5+0.5)*255);
+      d[idx+1]=Math.round((dy*0.5+0.5)*255);
+      d[idx+2]=220;
+      d[idx+3]=255;
+    }
+  }
+  g.putImageData(img,0,0);
+
+  const tex=new THREE.CanvasTexture(canvas);
+  tex.wrapS=THREE.RepeatWrapping;
+  tex.wrapT=THREE.RepeatWrapping;
+  return tex;
+}
+
+const waterNormals=makeWaterNormals();
+
+for(const ring of lakeRings){
+  if(ring.length<3)continue;
+
+  const shape=new THREE.Shape();
+  ring.forEach(([lon,lat],idx)=>{
+    const p=localXY(lon,lat);
+    if(idx===0)shape.moveTo(p.x,-p.z);
+    else shape.lineTo(p.x,-p.z);
+  });
+  shape.closePath();
+
+  const geo=new THREE.ShapeGeometry(shape,12);
+  geo.rotateX(-Math.PI/2);
+
+  const uv=geo.attributes.uv;
+  const pos=geo.attributes.position;
+  for(let i=0;i<uv.count;i++){
+    uv.setXY(i,pos.getX(i)*0.02,pos.getZ(i)*0.02);
+  }
+  uv.needsUpdate=true;
+
+  const water=new Water(geo,{
+    textureWidth:512,
+    textureHeight:512,
+    waterNormals,
+    sunDirection:sun.position.clone().normalize(),
+    sunColor:0xffedcf,
+    waterColor:0x155e75,
+    distortionScale:1.8,
+    fog:scene.fog!==undefined
+  });
+
+  water.material.uniforms.size.value=4.0;
+  lakeGroup.add(water);
+  waterMeshes.push(water);
+}
+
 function makeLabel(text,color){
   const c=document.createElement('canvas');
   c.width=512;c.height=128;
@@ -428,6 +503,7 @@ function pickBearing(){
       const b=startBearing+THREE.MathUtils.degToRad(deg*sgn);
       if(clear(b)){best=b;break;}
     }
+    if(best!==null)break;
   }
   return best??startBearing;
 }
@@ -655,7 +731,6 @@ function animate(){
   const delta=Math.min(clock.getDelta(),.05);
   stepFlight(delta);
 
-  // Advance the Water.js wave animation.
   for(const water of waterMeshes){
     water.material.uniforms.time.value+=delta;
   }
