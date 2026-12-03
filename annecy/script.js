@@ -211,7 +211,6 @@ const cBed   = new THREE.Color('#1d4a55');
 const tmpCol = new THREE.Color();
 
 function writeTerrainColor(h, slopeUp, wx, wz, out) {
-  // Subtle organic variation so snowline and bands don't look overly uniform
   const wave = Math.sin(wx * 0.0035) * Math.cos(wz * 0.0035) * 65;
   const effH = h + wave;
 
@@ -227,7 +226,6 @@ function writeTerrainColor(h, slopeUp, wx, wz, out) {
     out.copy(cHigh);
   }
 
-  // Snow accumulation above ~1,550 m, stronger on flatter slopes (higher slopeUp = closer to 1.0)
   const elevSnow = THREE.MathUtils.smoothstep(effH, 1520, 1950);
   const flatFactor = THREE.MathUtils.smoothstep(slopeUp, 0.58, 0.88);
   const snowAmount = elevSnow * (0.25 + 0.75 * flatFactor);
@@ -256,6 +254,12 @@ for (let gy = 0; gy <= segY; gy++) {
     heights[k] = h;
     k++;
   }
+}
+
+// Only drop a triangle when ALL its corners are in the lake. Shore triangles stay, so no gap
+// (and no sky showing through) can open up between the water polygon and the terrain.
+function triangleInLake(a, b, c) {
+  return wet[a] && wet[b] && wet[c];
 }
 
 for (let y = 0; y < segY; y++) {
@@ -290,31 +294,8 @@ for (let i = 0; i < heights.length; i++) {
   colors[i * 3 + 2] = tmpCol.b;
 }
 terrainGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-// Only drop a triangle when ALL its corners are in the lake. Shore triangles stay, so no gap
-// (and no sky showing through) can open up between the water polygon and the terrain.
-function triangleInLake(a,b,c){
-  return wet[a]&&wet[b]&&wet[c];
-}
 
-for(let y=0;y<segY;y++){
-  for(let x=0;x<segX;x++){
-    const a=y*(segX+1)+x;
-    const b=a+1;
-    const c=a+segX+1;
-    const d=c+1;
-
-    if(!triangleInLake(a,c,b)) indices.push(a,c,b);
-    if(!triangleInLake(b,c,d)) indices.push(b,c,d);
-  }
-}
-
-const terrainGeometry=new THREE.BufferGeometry();
-terrainGeometry.setAttribute('position',new THREE.BufferAttribute(positions,3));
-terrainGeometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
-terrainGeometry.setIndex(indices);
-terrainGeometry.computeVertexNormals();
-
-const terrain=new THREE.Mesh(
+const terrain = new THREE.Mesh(
   terrainGeometry,
   new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0,side:THREE.DoubleSide})
 );
@@ -370,10 +351,8 @@ for(const ring of lakeRings){
   });
   shape.closePath();
 
-  // Keep the geometry flat in XY. The mesh gets rotated below, not the geometry.
   const geo=new THREE.ShapeGeometry(shape,12);
 
-  // Geometry is still in XY, so the second UV axis comes from Y (it was Z before)
   const uv=geo.attributes.uv;
   const pos=geo.attributes.position;
   for(let i=0;i<uv.count;i++){
@@ -392,9 +371,7 @@ for(const ring of lakeRings){
     fog:scene.fog!==undefined
   });
 
-  // Water builds its mirror plane from the mesh's own rotation
   water.rotation.x=-Math.PI/2;
-
   water.material.uniforms.size.value=4.0;
   lakeGroup.add(water);
   waterMeshes.push(water);
