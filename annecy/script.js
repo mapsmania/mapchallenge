@@ -230,9 +230,22 @@ for(let gy=0;gy<=segY;gy++){
   }
 }
 
-for(let y=0;y<segY;y++)for(let x=0;x<segX;x++){
-  const a=y*(segX+1)+x,b=a+1,c=a+segX+1,d=c+1;
-  indices.push(a,c,b,b,c,d);
+function triangleInLake(a,b,c){
+  const x=(positions[a*3]+positions[b*3]+positions[c*3])/3;
+  const z=(positions[a*3+2]+positions[b*3+2]+positions[c*3+2])/3;
+  return inLake(x,z);
+}
+
+for(let y=0;y<segY;y++){
+  for(let x=0;x<segX;x++){
+    const a=y*(segX+1)+x;
+    const b=a+1;
+    const c=a+segX+1;
+    const d=c+1;
+
+    if(!triangleInLake(a,c,b)) indices.push(a,c,b);
+    if(!triangleInLake(b,c,d)) indices.push(b,c,d);
+  }
 }
 
 const terrainGeometry=new THREE.BufferGeometry();
