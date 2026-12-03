@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Lake Annecy Hang Gliding — Three.js</title>
+
+</head>
+<body>
+<div id="scene"></div>
+<div id="loading">BUILDING THE ALPS<span id="loadtext">Loading lake GeoJSON…</span></div>
+<div id="ready">READY ON THE RAMP<br><small style="font-size:11px;letter-spacing:.05em">Press LAUNCH or Space</small></div>
+<section id="hud">
+  <h1>Lake Annecy Flight Zone</h1>
+  <div class="sub">THREE.JS TERRAIN PROTOTYPE · FRENCH ALPS</div>
+  <div class="point"><i class="dot launch"></i><div><b>LAUNCH · COL DE LA FORCLAZ</b><small>45.8085314, 6.2449192</small></div></div>
+  <div class="point"><i class="dot landing"></i><div><b>LANDING · DOUSSARD</b><small>45.7817662, 6.2230868</small></div></div>
+  <button id="launch" class="go">LAUNCH ▶</button>
+  <button id="mapview">Map view (M)</button>
+  <div class="control">
+    <label for="exaggeration">Terrain exaggeration <b id="exvalue">1.6×</b></label>
+    <input id="exaggeration" type="range" min="1" max="3.5" step=".1" value="1.6">
+  </div>
+  <div id="status">Lake outline is loaded from the external GeoJSON file.</div>
+</section>
+<div id="flight">
+  <div class="k"><small>ALT</small><b id="fAlt">–</b></div>
+  <div class="k"><small>AGL</small><b id="fAgl">–</b></div>
+  <div class="k"><small>SPEED</small><b id="fSpd">–</b></div>
+  <div class="k"><small>SINK</small><b id="fSink">–</b></div>
+  <div class="k"><small>TO LZ</small><b id="fDist">–</b><div id="reach"></div></div>
+  <div id="nav"><i id="navArrow">▲</i></div>
+</div>
+<div id="result"><div><h2 id="rTitle"></h2><p id="rText"></p><button id="again" class="go">FLY AGAIN</button></div></div>
+<div id="hint">← → steer · ↑ slow (less sink) · ↓ speed up<br>Space launch · R reset · M map view</div>
+<div id="credit">Elevation: <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">© Mapterhorn</a> · Lake © OpenStreetMap · Three.js</div>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+  }
+}
+</script>
+
+</body>
+</html>
