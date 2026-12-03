@@ -199,6 +199,7 @@ const segY=Math.floor((mosaic.height-1)/step);
 const positions=new Float32Array((segX+1)*(segY+1)*3);
 const colors=new Float32Array(positions.length);
 const heights=new Float32Array((segX+1)*(segY+1));
+const wet=new Uint8Array((segX+1)*(segY+1));   // 1 = vertex lies inside the lake polygon
 const indices=[];
 
 const cLow=new THREE.Color('#54745b');
@@ -206,6 +207,7 @@ const cMid=new THREE.Color('#8a966c');
 const cRock=new THREE.Color('#77786c');
 const cHigh=new THREE.Color('#b0b1a8');
 const cPeak=new THREE.Color('#d8ddd9');
+const cBed=new THREE.Color('#1d4a55');          // lake-bed colour, so nothing green shows under the water
 const tmpCol=new THREE.Color();
 
 function writeTerrainColor(h,out){
@@ -224,14 +226,16 @@ for(let gy=0;gy<=segY;gy++){
     const wx=(xMin*TILE_SIZE+px-centerPx.x)*metersPerPixel;
     const wz=(yMin*TILE_SIZE+py-centerPx.y)*metersPerPixel;
     let h=elevationAtPixel(px,py);
-    if(inLake(wx,wz)){
+    const isWet=inLake(wx,wz);
+    wet[k]=isWet?1:0;
+    if(isWet){
       h=Math.min(h,LAKE_LEVEL-100);
     }
     positions[k*3]=wx;
     positions[k*3+1]=(h-BASE_ELEVATION)*exaggeration;
     positions[k*3+2]=wz;
     heights[k]=h;
-    writeTerrainColor(h,tmpCol);
+    if(isWet)tmpCol.copy(cBed);else writeTerrainColor(h,tmpCol);
     colors[k*3]=tmpCol.r;
     colors[k*3+1]=tmpCol.g;
     colors[k*3+2]=tmpCol.b;
@@ -239,10 +243,10 @@ for(let gy=0;gy<=segY;gy++){
   }
 }
 
+// Only drop a triangle when ALL its corners are in the lake. Shore triangles stay, so no gap
+// (and no sky showing through) can open up between the water polygon and the terrain.
 function triangleInLake(a,b,c){
-  const x=(positions[a*3]+positions[b*3]+positions[c*3])/3;
-  const z=(positions[a*3+2]+positions[b*3+2]+positions[c*3+2])/3;
-  return inLake(x,z);
+  return wet[a]&&wet[b]&&wet[c];
 }
 
 for(let y=0;y<segY;y++){
