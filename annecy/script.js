@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Water } from 'three/addons/objects/Water.js';
+import { Sky } from 'three/addons/objects/Sky.js';
 
 const LAKE_GEOJSON_URL = 'https://mapsmania.github.io/mapchallenge/lac.geojson';
 const lakeResponse = await fetch(LAKE_GEOJSON_URL);
@@ -59,7 +60,7 @@ renderer.toneMappingExposure = 1.12;
 container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9bb9c3);
+// (scene.background removed: the Sky dome below replaces it)
 scene.fog = new THREE.Fog(0x9bb9c3, 22000, 52000);
 
 const camera = new THREE.PerspectiveCamera(48,innerWidth/innerHeight,1,120000);
@@ -76,6 +77,14 @@ scene.add(new THREE.HemisphereLight(0xd9efff,0x4c5548,2.0));
 const sun = new THREE.DirectionalLight(0xffedcf,2.1);
 sun.position.set(-8000,14000,6000);
 scene.add(sun);
+
+/* ───────── Sky (gives the water something to reflect) ───────── */
+const sky = new Sky();
+sky.scale.setScalar(100000);
+scene.add(sky);
+sky.material.uniforms.sunPosition.value.copy(sun.position.clone().normalize());
+sky.material.uniforms.turbidity.value = 4;
+sky.material.uniforms.rayleigh.value = 1.4;
 
 function tileX(lon,z){return (lon+180)/360*Math.pow(2,z)}
 function tileY(lat,z){
@@ -310,13 +319,14 @@ for(const ring of lakeRings){
   });
   shape.closePath();
 
+  // Keep the geometry flat in XY. The mesh gets rotated below, not the geometry.
   const geo=new THREE.ShapeGeometry(shape,12);
-  geo.rotateX(-Math.PI/2);
 
+  // Geometry is still in XY, so the second UV axis comes from Y (it was Z before)
   const uv=geo.attributes.uv;
   const pos=geo.attributes.position;
   for(let i=0;i<uv.count;i++){
-    uv.setXY(i,pos.getX(i)*0.02,pos.getZ(i)*0.02);
+    uv.setXY(i,pos.getX(i)*0.02,pos.getY(i)*0.02);
   }
   uv.needsUpdate=true;
 
@@ -330,6 +340,9 @@ for(const ring of lakeRings){
     distortionScale:1.8,
     fog:scene.fog!==undefined
   });
+
+  // Water builds its mirror plane from the mesh's own rotation
+  water.rotation.x=-Math.PI/2;
 
   water.material.uniforms.size.value=4.0;
   lakeGroup.add(water);
@@ -655,7 +668,7 @@ function updateCamera(){
   if(mode==='fpv'){
     const pitch=F.state==='flying'
       ?-Math.atan2(F.sink*exaggeration,Math.max(F.speed,1))-.04
-      :- .04;
+      :-.04;
     camera.position.set(F.x,y,F.z);
     camera.rotation.set(pitch,-F.bearing,-F.bank,'YXZ');
   }else{
