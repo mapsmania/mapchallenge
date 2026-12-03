@@ -737,15 +737,6 @@ resetFlight();
 setMode('fpv');
 loading.style.display='none';
 
-resetFlight();
-setMode('fpv');
-loading.style.display = 'none';
-
-// Quick script toggles for testing:
-terrain.visible = false;
-// lakeGroup.visible = false;
-// scene.fog = null;
-
 const clock = new THREE.Clock();
 
 function animate(){
