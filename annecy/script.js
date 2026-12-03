@@ -2,6 +2,50 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Water } from 'three/addons/objects/Water.js';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { BirdStrikeEvent } from './BirdStrikeEvent.js';
+
+let birdEvent = null;
+
+function getGroundSceneY(x, z) {
+  const g = groundAt(x, z);
+  if (Number.isNaN(g)) return sy(LAKE_LEVEL);
+  const elev = inLake(x, z) ? Math.max(g, LAKE_LEVEL) : g;
+  return sy(elev);
+}
+
+function triggerBirdFlock(side = 1) {
+  if (birdEvent && !birdEvent.finished) return;
+  birdEvent = new BirdStrikeEvent({
+    duration: 8,
+    count: 20,
+    side,
+    spread: 16,
+    flockScale: 4.5
+  });
+  birdEvent.start({
+    scene,
+    gliderState: {
+      x: F.x,
+      y: sy(F.alt),
+      z: F.z,
+      bearing: F.bearing
+    },
+    getGroundSceneY
+  });
+}
+
+// Optional test trigger on KeyB
+addEventListener('keydown', e => {
+  if (e.code === 'KeyB' && F.state === 'flying') {
+    triggerBirdFlock(Math.random() < 0.5 ? -1 : 1);
+  }
+});
+
+// Inside animate():
+if (birdEvent) {
+  const active = birdEvent.update(delta);
+  if (!active) birdEvent = null;
+}
 
 const LAKE_GEOJSON_URL = 'https://mapsmania.github.io/mapchallenge/lac.geojson';
 const lakeResponse = await fetch(LAKE_GEOJSON_URL);
