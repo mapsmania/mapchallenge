@@ -237,31 +237,59 @@ function writeTerrainColor(h, slopeUp, wx, wz, out) {
   }
 }
 
-let k=0;
-for(let gy=0;gy<=segY;gy++){
-  const py=Math.min(gy*step,mosaic.height-1);
-  for(let gx=0;gx<=segX;gx++){
-    const px=Math.min(gx*step,mosaic.width-1);
-    const wx=(xMin*TILE_SIZE+px-centerPx.x)*metersPerPixel;
-    const wz=(yMin*TILE_SIZE+py-centerPx.y)*metersPerPixel;
-    let h=elevationAtPixel(px,py);
-    const isWet=inLake(wx,wz);
-    wet[k]=isWet?1:0;
-    if(isWet){
-      h=Math.min(h,LAKE_LEVEL-3);   // shallow bed: a deep skirt makes steep walls that confuse the water's reflection pass
+let k = 0;
+for (let gy = 0; gy <= segY; gy++) {
+  const py = Math.min(gy * step, mosaic.height - 1);
+  for (let gx = 0; gx <= segX; gx++) {
+    const px = Math.min(gx * step, mosaic.width - 1);
+    const wx = (xMin * TILE_SIZE + px - centerPx.x) * metersPerPixel;
+    const wz = (yMin * TILE_SIZE + py - centerPx.y) * metersPerPixel;
+    let h = elevationAtPixel(px, py);
+    const isWet = inLake(wx, wz);
+    wet[k] = isWet ? 1 : 0;
+    if (isWet) {
+      h = Math.min(h, LAKE_LEVEL - 3);
     }
-    positions[k*3]=wx;
-    positions[k*3+1]=(h-BASE_ELEVATION)*exaggeration;
-    positions[k*3+2]=wz;
-    heights[k]=h;
-    if(isWet)tmpCol.copy(cBed);else writeTerrainColor(h,tmpCol);
-    colors[k*3]=tmpCol.r;
-    colors[k*3+1]=tmpCol.g;
-    colors[k*3+2]=tmpCol.b;
+    positions[k * 3] = wx;
+    positions[k * 3 + 1] = (h - BASE_ELEVATION) * exaggeration;
+    positions[k * 3 + 2] = wz;
+    heights[k] = h;
     k++;
   }
 }
 
+for (let y = 0; y < segY; y++) {
+  for (let x = 0; x < segX; x++) {
+    const a = y * (segX + 1) + x;
+    const b = a + 1;
+    const c = a + segX + 1;
+    const d = c + 1;
+
+    if (!triangleInLake(a, c, b)) indices.push(a, c, b);
+    if (!triangleInLake(b, c, d)) indices.push(b, c, d);
+  }
+}
+
+const terrainGeometry = new THREE.BufferGeometry();
+terrainGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+terrainGeometry.setIndex(indices);
+terrainGeometry.computeVertexNormals();
+
+const normAttr = terrainGeometry.attributes.normal;
+for (let i = 0; i < heights.length; i++) {
+  if (wet[i]) {
+    tmpCol.copy(cBed);
+  } else {
+    const wx = positions[i * 3];
+    const wz = positions[i * 3 + 2];
+    const slopeUp = normAttr.getY(i);
+    writeTerrainColor(heights[i], slopeUp, wx, wz, tmpCol);
+  }
+  colors[i * 3] = tmpCol.r;
+  colors[i * 3 + 1] = tmpCol.g;
+  colors[i * 3 + 2] = tmpCol.b;
+}
+terrainGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 // Only drop a triangle when ALL its corners are in the lake. Shore triangles stay, so no gap
 // (and no sky showing through) can open up between the water polygon and the terrain.
 function triangleInLake(a,b,c){
