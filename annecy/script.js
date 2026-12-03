@@ -153,24 +153,32 @@ function groundAt(x,z){
   const x0=Math.floor(px),y0=Math.floor(py),fx=px-x0,fy=py-y0,e=elevationAtPixel;
   return e(x0,y0)*(1-fx)*(1-fy)+e(x0+1,y0)*fx*(1-fy)+e(x0,y0+1)*(1-fx)*fy+e(x0+1,y0+1)*fx*fy;
 }
-function sceneToLonLat(x,z){
-  const n=Math.pow(2,ZOOM)*TILE_SIZE;
-  const gx=x/metersPerPixel+centerPx.x;
-  const gy=z/metersPerPixel+centerPx.y;
-  return {
-    lon:gx/n*360-180,
-    lat:THREE.MathUtils.radToDeg(Math.atan(Math.sinh(Math.PI*(1-2*gy/n))))
-  };
-}
+
+const lakeLocalRings=lakeRings.map(ring=>{
+  const pts=ring.map(([lon,lat])=>localXY(lon,lat));
+  let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+  for(const p of pts){
+    if(p.x<minX)minX=p.x;
+    if(p.x>maxX)maxX=p.x;
+    if(p.z<minZ)minZ=p.z;
+    if(p.z>maxZ)maxZ=p.z;
+  }
+  return {pts,minX,maxX,minZ,maxZ};
+});
+
 function inLake(x,z){
-  const {lon,lat}=sceneToLonLat(x,z);
-  for(const r of lakeRings){
+  for(const r of lakeLocalRings){
+    if(x<r.minX||x>r.maxX||z<r.minZ||z>r.maxZ)continue;
+    const pts=r.pts;
     let inside=false;
-    for(let i=0,j=r.length-1;i<r.length;j=i++){
-      const [xi,yi]=r[i],[xj,yj]=r[j];
-      if((yi>lat)!==(yj>lat)&&lon<(xj-xi)*(lat-yi)/(yj-yi)+xi) inside=!inside;
+    for(let i=0,j=pts.length-1;i<pts.length;j=i++){
+      const xi=pts[i].x,zi=pts[i].z;
+      const xj=pts[j].x,zj=pts[j].z;
+      if((zi>z)!==(zj>z)&&x<(xj-xi)*(z-zi)/((zj-zi)||1e-9)+xi){
+        inside=!inside;
+      }
     }
-    if(inside) return true;
+    if(inside)return true;
   }
   return false;
 }
@@ -184,14 +192,19 @@ const colors=new Float32Array(positions.length);
 const heights=new Float32Array((segX+1)*(segY+1));
 const indices=[];
 
-function terrainColor(h){
-  const c=new THREE.Color();
-  if(h<650)c.set('#54745b');
-  else if(h<1050)c.lerpColors(new THREE.Color('#54745b'),new THREE.Color('#8a966c'),(h-650)/400);
-  else if(h<1550)c.lerpColors(new THREE.Color('#8a966c'),new THREE.Color('#77786c'),(h-1050)/500);
-  else if(h<2100)c.lerpColors(new THREE.Color('#77786c'),new THREE.Color('#b0b1a8'),(h-1550)/550);
-  else c.set('#d8ddd9');
-  return c;
+const cLow=new THREE.Color('#54745b');
+const cMid=new THREE.Color('#8a966c');
+const cRock=new THREE.Color('#77786c');
+const cHigh=new THREE.Color('#b0b1a8');
+const cPeak=new THREE.Color('#d8ddd9');
+const tmpCol=new THREE.Color();
+
+function writeTerrainColor(h,out){
+  if(h<650)out.copy(cLow);
+  else if(h<1050)out.lerpColors(cLow,cMid,(h-650)/400);
+  else if(h<1550)out.lerpColors(cMid,cRock,(h-1050)/500);
+  else if(h<2100)out.lerpColors(cRock,cHigh,(h-1550)/550);
+  else out.copy(cPeak);
 }
 
 let k=0;
@@ -209,10 +222,10 @@ for(let gy=0;gy<=segY;gy++){
     positions[k*3+1]=(h-BASE_ELEVATION)*exaggeration;
     positions[k*3+2]=wz;
     heights[k]=h;
-    const col=terrainColor(h);
-    colors[k*3]=col.r;
-    colors[k*3+1]=col.g;
-    colors[k*3+2]=col.b;
+    writeTerrainColor(h,tmpCol);
+    colors[k*3]=tmpCol.r;
+    colors[k*3+1]=tmpCol.g;
+    colors[k*3+2]=tmpCol.b;
     k++;
   }
 }
@@ -359,7 +372,6 @@ function addMarker(point){
 const launchMarker=addMarker(LAUNCH);
 const landingMarker=addMarker(LANDING);
 
-// Landing-zone ring + light beam so Doussard is easy to spot from the air
 const lz=localXY(LANDING.lon,LANDING.lat);
 const lzY=(landingMarker.group.position.y);
 const ring=new THREE.Mesh(
@@ -486,8 +498,6 @@ function setMode(m){
   }
 }
 
-// Pick the heading closest to the desired one whose test glide
-// (from launch + boost) clears the terrain for 2.5 km
 function pickBearing(){
   const a0=launchGround+2+FLY.launchBoost;
   const clear=b=>{
