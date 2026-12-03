@@ -202,20 +202,39 @@ const heights=new Float32Array((segX+1)*(segY+1));
 const wet=new Uint8Array((segX+1)*(segY+1));   // 1 = vertex lies inside the lake polygon
 const indices=[];
 
-const cLow=new THREE.Color('#54745b');
-const cMid=new THREE.Color('#8a966c');
-const cRock=new THREE.Color('#77786c');
-const cHigh=new THREE.Color('#b0b1a8');
-const cPeak=new THREE.Color('#d8ddd9');
-const cBed=new THREE.Color('#1d4a55');          // lake-bed colour, so nothing green shows under the water
-const tmpCol=new THREE.Color();
+const cLow   = new THREE.Color('#4b6f52'); // valley / lower forest
+const cMid   = new THREE.Color('#7f925f'); // mid-slope / alpine meadow
+const cRock  = new THREE.Color('#6f7378'); // exposed limestone / scree
+const cHigh  = new THREE.Color('#9ea4ab'); // high alpine rock
+const cSnow  = new THREE.Color('#f2f6fa'); // summit snow
+const cBed   = new THREE.Color('#1d4a55');
+const tmpCol = new THREE.Color();
 
-function writeTerrainColor(h,out){
-  if(h<650)out.copy(cLow);
-  else if(h<1050)out.lerpColors(cLow,cMid,(h-650)/400);
-  else if(h<1550)out.lerpColors(cMid,cRock,(h-1050)/500);
-  else if(h<2100)out.lerpColors(cRock,cHigh,(h-1550)/550);
-  else out.copy(cPeak);
+function writeTerrainColor(h, slopeUp, wx, wz, out) {
+  // Subtle organic variation so snowline and bands don't look overly uniform
+  const wave = Math.sin(wx * 0.0035) * Math.cos(wz * 0.0035) * 65;
+  const effH = h + wave;
+
+  if (effH < 680) {
+    out.copy(cLow);
+  } else if (effH < 1150) {
+    out.lerpColors(cLow, cMid, (effH - 680) / 470);
+  } else if (effH < 1550) {
+    out.lerpColors(cMid, cRock, (effH - 1150) / 400);
+  } else if (effH < 1850) {
+    out.lerpColors(cRock, cHigh, (effH - 1550) / 300);
+  } else {
+    out.copy(cHigh);
+  }
+
+  // Snow accumulation above ~1,550 m, stronger on flatter slopes (higher slopeUp = closer to 1.0)
+  const elevSnow = THREE.MathUtils.smoothstep(effH, 1520, 1950);
+  const flatFactor = THREE.MathUtils.smoothstep(slopeUp, 0.58, 0.88);
+  const snowAmount = elevSnow * (0.25 + 0.75 * flatFactor);
+
+  if (snowAmount > 0.001) {
+    out.lerp(cSnow, snowAmount);
+  }
 }
 
 let k=0;
