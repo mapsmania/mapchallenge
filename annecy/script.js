@@ -225,8 +225,102 @@ const landingMarker=addMarker(LANDING);
 }
 
 const lakeGroup=new THREE.Group();
-const waterMaterial=new THREE.MeshStandardMaterial({color:0x168eb0,roughness:.24,metalness:.12,transparent:true,opacity:.92,side:THREE.DoubleSide});
-const outlineMat=new THREE.LineBasicMaterial({color:0x8cecff,transparent:true,opacity:.85});
+
+
+const waterUniforms = {
+  uTime: { value: 0 }
+};
+
+const waterMaterial = new THREE.ShaderMaterial({
+  uniforms: waterUniforms,
+  side: THREE.DoubleSide,
+
+  vertexShader: `
+    varying vec3 vWorldPosition;
+
+    void main() {
+      vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+      vWorldPosition = worldPosition.xyz;
+
+      gl_Position = projectionMatrix * viewMatrix * worldPosition;
+    }
+  `,
+
+  fragmentShader: `
+    uniform float uTime;
+
+    varying vec3 vWorldPosition;
+
+    float wave(vec2 p) {
+      float a = sin(p.x * 0.035 + uTime * 0.65);
+      float b = sin(p.y * 0.052 - uTime * 0.45);
+      float c = sin((p.x + p.y) * 0.022 + uTime * 0.35);
+      float d = sin((p.x - p.y) * 0.065 - uTime * 0.55);
+
+      return a * 0.45 + b * 0.3 + c * 0.5 + d * 0.18;
+    }
+
+    void main() {
+      vec2 p = vWorldPosition.xz;
+
+      // Procedural wave normal
+      float e = 1.5;
+
+      float dx = wave(p + vec2(e, 0.0))
+               - wave(p - vec2(e, 0.0));
+
+      float dz = wave(p + vec2(0.0, e))
+               - wave(p - vec2(0.0, e));
+
+      vec3 normal = normalize(vec3(-dx * 0.12, 1.0, -dz * 0.12));
+
+      // Camera-dependent reflection
+      vec3 viewDir = normalize(cameraPosition - vWorldPosition);
+
+      float fresnel = pow(
+        1.0 - max(dot(normal, viewDir), 0.0),
+        3.0
+      );
+
+      // Deep water and turquoise variation
+      float variation = wave(p * 0.8) * 0.5 + 0.5;
+
+      vec3 deepBlue = vec3(0.012, 0.12, 0.22);
+      vec3 turquoise = vec3(0.025, 0.34, 0.40);
+
+      vec3 waterColour = mix(deepBlue, turquoise, variation * 0.55);
+
+      // Directional sunlight
+      vec3 sunDir = normalize(vec3(-0.4, 0.75, 0.3));
+      vec3 halfDir = normalize(sunDir + viewDir);
+
+      float specular = pow(
+        max(dot(normal, halfDir), 0.0),
+        100.0
+      );
+
+      float glint = specular * 0.8;
+
+      // Soft sky reflection
+      vec3 reflection = vec3(0.35, 0.55, 0.62) * fresnel * 0.45;
+
+      vec3 finalColour = waterColour + reflection;
+      finalColour += vec3(0.85, 0.95, 1.0) * glint;
+
+      gl_FragColor = vec4(finalColour, 1.0);
+
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }
+  `
+});
+
+ THREE.MeshStandardMaterial({color:0x168eb0,roughness:.24,metalness:.12,transparent:true,opacity:.92,side:THREE.DoubleSide});
+const outlineMat = new THREE.LineBasicMaterial({
+  color: 0x8cecff,
+  transparent: true,
+  opacity: 0.12
+});
 for(const ring of lakeRings){
   if(ring.length<3)continue;
   const shape=new THREE.Shape();
@@ -424,6 +518,7 @@ function animate(){
   stepFlight(Math.min(clock.getDelta(),.05));
   updateCamera();updateHud();
   renderer.render(scene,camera);
+  waterUniforms.uTime.value = clock.elapsedTime;
 }
 animate();
 addEventListener('resize',()=>{
