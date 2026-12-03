@@ -229,7 +229,7 @@ for(let gy=0;gy<=segY;gy++){
     const isWet=inLake(wx,wz);
     wet[k]=isWet?1:0;
     if(isWet){
-      h=Math.min(h,LAKE_LEVEL-100);
+      h=Math.min(h,LAKE_LEVEL-3);   // shallow bed: a deep skirt makes steep walls that confuse the water's reflection pass
     }
     positions[k*3]=wx;
     positions[k*3+1]=(h-BASE_ELEVATION)*exaggeration;
@@ -269,7 +269,7 @@ terrainGeometry.computeVertexNormals();
 
 const terrain=new THREE.Mesh(
   terrainGeometry,
-  new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0})
+  new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0,side:THREE.DoubleSide})
 );
 terrain.frustumCulled=false;
 scene.add(terrain);
