@@ -216,7 +216,7 @@ for(let gy=0;gy<=segY;gy++){
     const wz=(yMin*TILE_SIZE+py-centerPx.y)*metersPerPixel;
     let h=elevationAtPixel(px,py);
     if(inLake(wx,wz)){
-      h=Math.min(h,LAKE_LEVEL-3);
+      h=Math.min(h,LAKE_LEVEL-40);
     }
     positions[k*3]=wx;
     positions[k*3+1]=(h-BASE_ELEVATION)*exaggeration;
