@@ -315,8 +315,7 @@ const waterMaterial = new THREE.ShaderMaterial({
   `
 });
 
- THREE.MeshStandardMaterial({color:0x168eb0,roughness:.24,metalness:.12,transparent:true,opacity:.92,side:THREE.DoubleSide});
-const outlineMat = new THREE.LineBasicMaterial({
+ const outlineMat = new THREE.LineBasicMaterial({
   color: 0x8cecff,
   transparent: true,
   opacity: 0.12
