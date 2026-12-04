@@ -4,49 +4,6 @@ import { Water } from 'three/addons/objects/Water.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { BirdStrikeEvent } from './BirdStrikeEvent.js';
 
-let birdEvent = null;
-
-function getGroundSceneY(x, z) {
-  const g = groundAt(x, z);
-  if (Number.isNaN(g)) return sy(LAKE_LEVEL);
-  const elev = inLake(x, z) ? Math.max(g, LAKE_LEVEL) : g;
-  return sy(elev);
-}
-
-function triggerBirdFlock(side = 1) {
-  if (birdEvent && !birdEvent.finished) return;
-  birdEvent = new BirdStrikeEvent({
-    duration: 8,
-    count: 20,
-    side,
-    spread: 16,
-    flockScale: 4.5
-  });
-  birdEvent.start({
-    scene,
-    gliderState: {
-      x: F.x,
-      y: sy(F.alt),
-      z: F.z,
-      bearing: F.bearing
-    },
-    getGroundSceneY
-  });
-}
-
-// Optional test trigger on KeyB
-addEventListener('keydown', e => {
-  if (e.code === 'KeyB' && F.state === 'flying') {
-    triggerBirdFlock(Math.random() < 0.5 ? -1 : 1);
-  }
-});
-
-// Inside animate():
-if (birdEvent) {
-  const active = birdEvent.update(delta);
-  if (!active) birdEvent = null;
-}
-
 const LAKE_GEOJSON_URL = 'https://mapsmania.github.io/mapchallenge/lac.geojson';
 const lakeResponse = await fetch(LAKE_GEOJSON_URL);
 if (!lakeResponse.ok) throw new Error(`Could not load lake GeoJSON: HTTP ${lakeResponse.status}`);
@@ -243,14 +200,14 @@ const segY=Math.floor((mosaic.height-1)/step);
 const positions=new Float32Array((segX+1)*(segY+1)*3);
 const colors=new Float32Array(positions.length);
 const heights=new Float32Array((segX+1)*(segY+1));
-const wet=new Uint8Array((segX+1)*(segY+1));   // 1 = vertex lies inside the lake polygon
+const wet=new Uint8Array((segX+1)*(segY+1));
 const indices=[];
 
-const cLow   = new THREE.Color('#4b6f52'); // valley / lower forest
-const cMid   = new THREE.Color('#7f925f'); // mid-slope / alpine meadow
-const cRock  = new THREE.Color('#6f7378'); // exposed limestone / scree
-const cHigh  = new THREE.Color('#9ea4ab'); // high alpine rock
-const cSnow  = new THREE.Color('#f2f6fa'); // summit snow
+const cLow   = new THREE.Color('#4b6f52');
+const cMid   = new THREE.Color('#7f925f');
+const cRock  = new THREE.Color('#6f7378');
+const cHigh  = new THREE.Color('#9ea4ab');
+const cSnow  = new THREE.Color('#f2f6fa');
 const cBed   = new THREE.Color('#1d4a55');
 const tmpCol = new THREE.Color();
 
@@ -300,8 +257,6 @@ for (let gy = 0; gy <= segY; gy++) {
   }
 }
 
-// Only drop a triangle when ALL its corners are in the lake. Shore triangles stay, so no gap
-// (and no sky showing through) can open up between the water polygon and the terrain.
 function triangleInLake(a, b, c) {
   return wet[a] && wet[b] && wet[c];
 }
@@ -565,6 +520,37 @@ const F={
 };
 const keys={};
 
+/* ───────── Bird Flock Event Helpers ───────── */
+let birdEvent = null;
+
+function getGroundSceneY(x, z) {
+  const g = groundAt(x, z);
+  if (Number.isNaN(g)) return sy(LAKE_LEVEL);
+  const elev = inLake(x, z) ? Math.max(g, LAKE_LEVEL) : g;
+  return sy(elev);
+}
+
+function triggerBirdFlock(side = 1) {
+  if (birdEvent && !birdEvent.finished) return;
+  birdEvent = new BirdStrikeEvent({
+    duration: 8,
+    count: 20,
+    side,
+    spread: 16,
+    flockScale: 4.5
+  });
+  birdEvent.start({
+    scene,
+    gliderState: {
+      x: F.x,
+      y: sy(F.alt),
+      z: F.z,
+      bearing: F.bearing
+    },
+    getGroundSceneY
+  });
+}
+
 const trailMax=4000;
 const trailPos=new Float32Array(trailMax*3);
 const trailGeo=new THREE.BufferGeometry();
@@ -822,6 +808,7 @@ addEventListener('keydown',e=>{
   if(e.code==='Space')(F.state==='ready'?launch():F.state==='ended'&&resetFlight());
   if(e.code==='KeyR')resetFlight();
   if(e.code==='KeyM')setMode(mode==='fpv'?'map':'fpv');
+  if(e.code==='KeyB'&&F.state==='flying')triggerBirdFlock(Math.random()<0.5?-1:1);
 });
 addEventListener('keyup',e=>{keys[e.code]=false;});
 addEventListener('blur',()=>{
@@ -841,6 +828,11 @@ function animate(){
   requestAnimationFrame(animate);
   const delta=Math.min(clock.getDelta(),.05);
   stepFlight(delta);
+
+  if (birdEvent) {
+    const active = birdEvent.update(delta);
+    if (!active) birdEvent = null;
+  }
 
   for(const water of waterMeshes){
     water.material.uniforms.time.value+=delta;
