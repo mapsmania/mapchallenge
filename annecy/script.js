@@ -1,3 +1,5 @@
+console.log('SCRIPT.JS HAS STARTED');
+
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Water } from 'three/addons/objects/Water.js';
