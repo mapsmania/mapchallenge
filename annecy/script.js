@@ -3,6 +3,14 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Water } from 'three/addons/objects/Water.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { BirdStrikeEvent } from './BirdStrikeEvent.js';
+import {
+  makeWind,
+  ThermalField,
+  ridgeCells,
+  thermalCentre,
+  thermalRadiusAt,
+  thermalLifeFactor
+} from './lift-field.js';
 
 const LAKE_GEOJSON_URL = 'https://mapsmania.github.io/mapchallenge/lac.geojson';
 const lakeResponse = await fetch(LAKE_GEOJSON_URL);
@@ -499,7 +507,7 @@ const cockpit=new THREE.Group();
 }
 camera.add(cockpit);
 
-/* ───────── Flight state ───────── */
+/* ───────── Flight state + Lift Field ───────── */
 const launchLocal=localXY(LAUNCH.lon,LAUNCH.lat);
 const landingLocal=localXY(LANDING.lon,LANDING.lat);
 const launchGround=elevationAt(LAUNCH.lon,LAUNCH.lat);
@@ -516,9 +524,152 @@ const sy=alt=>(alt-BASE_ELEVATION)*exaggeration;
 const F={
   state:'ready',
   x:0,z:0,alt:0,bearing:0,bank:0,trim:.5,
-  t:0,speed:0,sink:0,agl:0,trailT:0
+  t:0,speed:0,sink:0,agl:0,trailT:0,lift:0
 };
 const keys={};
+
+let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=Infinity;
+for(let i=0;i<positions.length;i+=3){
+  const vx=positions[i];
+  const vz=positions[i+2];
+  if(vx<minX)minX=vx;
+  if(vx>maxX)maxX=vx;
+  if(vz<minZ)minZ=vz;
+  if(vz>maxZ)maxZ=vz;
+}
+
+function liftTerrainAt(x,z){
+  const g=groundAt(x,z);
+  if(!Number.isFinite(g))return NaN;
+  return inLake(x,z)?Math.max(g,LAKE_LEVEL):g;
+}
+
+const sunHoriz=new THREE.Vector2(sun.position.x,sun.position.z).normalize();
+const wind=makeWind(250,6);
+
+const liftGroup=new THREE.Group();
+liftGroup.name='LiftFieldVisuals';
+scene.add(liftGroup);
+
+const thermalVisuals=new Map();
+const thermalRingGeo=new THREE.RingGeometry(0.92,1.0,48);
+thermalRingGeo.rotateX(-Math.PI/2);
+
+function createThermalVisual(th){
+  const mat=new THREE.MeshBasicMaterial({
+    color:0xffe08a,
+    transparent:true,
+    opacity:0.0,
+    side:THREE.DoubleSide,
+    depthWrite:false
+  });
+  const mesh=new THREE.Mesh(thermalRingGeo,mat);
+  mesh.renderOrder=2;
+  liftGroup.add(mesh);
+  thermalVisuals.set(th.id,{th,mesh,mat});
+}
+
+function removeThermalVisual(th){
+  const entry=thermalVisuals.get(th.id);
+  if(!entry)return;
+  liftGroup.remove(entry.mesh);
+  entry.mat.dispose();
+  thermalVisuals.delete(th.id);
+}
+
+const airField=new ThermalField({
+  terrain:liftTerrainAt,
+  bounds:{minX,maxX,minZ,maxZ},
+  wind,
+  count:9,
+  route:{from:launchLocal,to:landingLocal},
+  sunDir:{x:sunHoriz.x,z:sunHoriz.y},
+  lakeLevel:LAKE_LEVEL,
+  maxTop:2200,
+  onSpawn:createThermalVisual,
+  onRetire:removeThermalVisual
+});
+
+const cells=ridgeCells({
+  terrain:liftTerrainAt,
+  wind,
+  bounds:{minX,maxX,minZ,maxZ},
+  spacing:220,
+  minSlope:0.14,
+  minGround:LAKE_LEVEL+15,
+  probe:60
+});
+
+const wispCount=Math.min(Math.floor(cells.length/3),260);
+const wispBasePos=new Float32Array(wispCount*3);
+const wispCurPos=new Float32Array(wispCount*3);
+const wispPhase=new Float32Array(wispCount);
+
+for(let i=0;i<wispCount;i++){
+  const wx=cells[i*3];
+  const wz=cells[i*3+2];
+  const g=liftTerrainAt(wx,wz);
+  const baseAlt=(Number.isFinite(g)?g:LAKE_LEVEL)+25+(i%5)*18;
+
+  wispBasePos[i*3]=wx;
+  wispBasePos[i*3+1]=baseAlt;
+  wispBasePos[i*3+2]=wz;
+
+  wispCurPos[i*3]=wx;
+  wispCurPos[i*3+1]=sy(baseAlt);
+  wispCurPos[i*3+2]=wz;
+
+  wispPhase[i]=(i*1.73)%(Math.PI*2);
+}
+
+const wispGeo=new THREE.BufferGeometry();
+wispGeo.setAttribute('position',new THREE.BufferAttribute(wispCurPos,3));
+
+const wispMat=new THREE.PointsMaterial({
+  color:0xdff6ff,
+  size:16,
+  sizeAttenuation:true,
+  transparent:true,
+  opacity:0.45,
+  depthWrite:false
+});
+
+const ridgeWisps=new THREE.Points(wispGeo,wispMat);
+ridgeWisps.frustumCulled=false;
+liftGroup.add(ridgeWisps);
+
+let liftAnimTime=0;
+function updateLiftVisuals(dt){
+  liftAnimTime+=dt;
+
+  const sampleAlt=F.state==='ready'?launchGround+60:F.alt;
+  for(const {th,mesh,mat} of thermalVisuals.values()){
+    const centre=thermalCentre(th,sampleAlt);
+    const radius=thermalRadiusAt(th,sampleAlt);
+    const life=thermalLifeFactor(th);
+    const inBand=sampleAlt>=th.baseAlt-50&&sampleAlt<=th.topAlt+50;
+
+    mesh.position.set(centre.x,sy(sampleAlt),centre.z);
+    mesh.scale.setScalar(Math.max(10,radius));
+    mat.opacity=inBand?life*0.22:0;
+  }
+
+  const posAttr=wispGeo.attributes.position;
+  const arr=posAttr.array;
+  for(let i=0;i<wispCount;i++){
+    const cycle=((liftAnimTime*0.22+wispPhase[i])%1);
+    const altRise=cycle*120;
+    const driftDist=cycle*wind.speed*14;
+    const x=wispBasePos[i*3]+wind.x*driftDist;
+    const z=wispBasePos[i*3+2]+wind.z*driftDist;
+    const alt=wispBasePos[i*3+1]+altRise;
+
+    arr[i*3]=x;
+    arr[i*3+1]=sy(alt);
+    arr[i*3+2]=z;
+  }
+  posAttr.needsUpdate=true;
+}
 
 /* ───────── Bird Flock Event Helpers ───────── */
 let birdEvent = null;
@@ -616,8 +767,10 @@ function resetFlight(){
   F.t=0;
   F.speed=0;
   F.sink=0;
+  F.lift=0;
   trailN=0;
   trailGeo.setDrawRange(0,0);
+  airField.reseed();
   $('result').style.display='none';
   $('ready').style.display='block';
   $('launch').disabled=false;
@@ -684,10 +837,13 @@ function stepFlight(dt){
     .9*Math.pow(F.bank/FLY.bankMax,2)
   )*ease;
 
+  const air=airField.sample(F.x,F.z,F.alt);
+  F.lift=air.w;
+
   F.bearing+=F.bank*FLY.turnRate*dt;
   F.x+=Math.sin(F.bearing)*F.speed*dt;
   F.z-=Math.cos(F.bearing)*F.speed*dt;
-  F.alt-=F.sink*dt;
+  F.alt+=(air.w-F.sink)*ease*dt;
 
   if(F.t<3)F.alt+=FLY.launchBoost/3*dt;
 
@@ -724,8 +880,9 @@ function updateCamera(){
   glider.rotation.set(0,Math.PI-F.bearing,F.bank);
 
   if(mode==='fpv'){
+    const netVertical=(F.lift-F.sink)*(F.state==='flying'?1:0);
     const pitch=F.state==='flying'
-      ?-Math.atan2(F.sink*exaggeration,Math.max(F.speed,1))-.04
+      ?Math.atan2(netVertical*exaggeration,Math.max(F.speed,1))-.04
       :-.04;
     camera.position.set(F.x,y,F.z);
     camera.rotation.set(pitch,-F.bearing,-F.bank,'YXZ');
@@ -748,7 +905,8 @@ function updateHud(){
   $('fDist').textContent=(dist/1000).toFixed(2)+' km';
 
   const need=dist/Math.max(hAbove,1);
-  const have=F.state==='flying'?F.speed/Math.max(F.sink,.1):0;
+  const effectiveSink=Math.max(F.sink-F.lift,.1);
+  const have=F.state==='flying'?F.speed/effectiveSink:0;
   const r=$('reach');
 
   if(F.state==='flying'){
@@ -808,6 +966,7 @@ addEventListener('keydown',e=>{
   if(e.code==='Space')(F.state==='ready'?launch():F.state==='ended'&&resetFlight());
   if(e.code==='KeyR')resetFlight();
   if(e.code==='KeyM')setMode(mode==='fpv'?'map':'fpv');
+  if(e.code==='KeyL')liftGroup.visible=!liftGroup.visible;
   if(e.code==='KeyB'&&F.state==='flying')triggerBirdFlock(Math.random()<0.5?-1:1);
 });
 addEventListener('keyup',e=>{keys[e.code]=false;});
@@ -828,6 +987,8 @@ function animate(){
   requestAnimationFrame(animate);
   const delta=Math.min(clock.getDelta(),.05);
   stepFlight(delta);
+  airField.step(delta);
+  updateLiftVisuals(delta);
 
   if (birdEvent) {
     const active = birdEvent.update(delta);
