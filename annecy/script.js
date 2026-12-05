@@ -3,7 +3,46 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Water } from 'three/addons/objects/Water.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { BirdStrikeEvent } from './BirdStrikeEvent.js';
-import { makeWind, ThermalField } from './lift-field.js';
+import { createLiftSystem } from './lift.js';
+
+let birdEvent = null;
+
+function getGroundSceneY(x, z) {
+  const g = groundAt(x, z);
+  if (Number.isNaN(g)) return sy(LAKE_LEVEL);
+  const elev = inLake(x, z) ? Math.max(g, LAKE_LEVEL) : g;
+  return sy(elev);
+}
+
+function triggerBirdFlock(side = 1) {
+  if (birdEvent && !birdEvent.finished) return;
+  birdEvent = new BirdStrikeEvent({
+    duration: 8,
+    count: 20,
+    side,
+    spread: 16,
+    flockScale: 4.5
+  });
+  birdEvent.start({
+    scene,
+    gliderState: {
+      x: F.x,
+      y: sy(F.alt),
+      z: F.z,
+      bearing: F.bearing
+    },
+    getGroundSceneY
+  });
+}
+
+// Optional test trigger on KeyB
+addEventListener('keydown', e => {
+  if (e.code === 'KeyB' && F.state === 'flying') {
+    triggerBirdFlock(Math.random() < 0.5 ? -1 : 1);
+  }
+});
+
+// (The bird flock is advanced inside animate() below.)
 
 const LAKE_GEOJSON_URL = 'https://mapsmania.github.io/mapchallenge/lac.geojson';
 const lakeResponse = await fetch(LAKE_GEOJSON_URL);
@@ -46,6 +85,20 @@ const FLY = {
   launchBoost: 25,
   clearGlide: 6,
   clearMargin: 20
+};
+
+/* ───────── LIFT TUNING (thermals + ridge lift) ─────────
+   Strengths are scaled to this glider's sink rate (FLY.sinkBase) so that a good thermal
+   core really does out-climb the sink, and ridge lift noticeably slows the descent. */
+const LIFT = {
+  windFromDeg: 250,                                  // wind blows FROM the west-south-west, onto the Forclaz slopes
+  windSpeed: 7,                                      // m/s - ridge lift is wind speed x slope
+  thermalCount: 9,
+  thermalStrength: [FLY.sinkBase * 1.1, FLY.sinkBase * 2.0], // core lift, m/s (weak ones only slow the sink; strong ones climb)
+  thermalRadius: [150, 330],                         // metres (the glider's tightest turn is ~75 m)
+  cloudBase: 2000,                                   // thermals stop rising here (m a.s.l.)
+  ridgeMax: 4,                                       // strongest ridge lift, m/s
+  smoothing: 1.5                                     // how quickly the glider responds to changing air (1/s)
 };
 
 const container = document.querySelector('#scene');
@@ -201,14 +254,14 @@ const segY=Math.floor((mosaic.height-1)/step);
 const positions=new Float32Array((segX+1)*(segY+1)*3);
 const colors=new Float32Array(positions.length);
 const heights=new Float32Array((segX+1)*(segY+1));
-const wet=new Uint8Array((segX+1)*(segY+1));
+const wet=new Uint8Array((segX+1)*(segY+1));   // 1 = vertex lies inside the lake polygon
 const indices=[];
 
-const cLow   = new THREE.Color('#4b6f52');
-const cMid   = new THREE.Color('#7f925f');
-const cRock  = new THREE.Color('#6f7378');
-const cHigh  = new THREE.Color('#9ea4ab');
-const cSnow  = new THREE.Color('#f2f6fa');
+const cLow   = new THREE.Color('#4b6f52'); // valley / lower forest
+const cMid   = new THREE.Color('#7f925f'); // mid-slope / alpine meadow
+const cRock  = new THREE.Color('#6f7378'); // exposed limestone / scree
+const cHigh  = new THREE.Color('#9ea4ab'); // high alpine rock
+const cSnow  = new THREE.Color('#f2f6fa'); // summit snow
 const cBed   = new THREE.Color('#1d4a55');
 const tmpCol = new THREE.Color();
 
@@ -258,6 +311,8 @@ for (let gy = 0; gy <= segY; gy++) {
   }
 }
 
+// Only drop a triangle when ALL its corners are in the lake. Shore triangles stay, so no gap
+// (and no sky showing through) can open up between the water polygon and the terrain.
 function triangleInLake(a, b, c) {
   return wet[a] && wet[b] && wet[c];
 }
@@ -500,7 +555,7 @@ const cockpit=new THREE.Group();
 }
 camera.add(cockpit);
 
-/* ───────── Flight state + Lift Field ───────── */
+/* ───────── Flight state ───────── */
 const launchLocal=localXY(LAUNCH.lon,LAUNCH.lat);
 const landingLocal=localXY(LANDING.lon,LANDING.lat);
 const launchGround=elevationAt(LAUNCH.lon,LAUNCH.lat);
@@ -517,70 +572,47 @@ const sy=alt=>(alt-BASE_ELEVATION)*exaggeration;
 const F={
   state:'ready',
   x:0,z:0,alt:0,bearing:0,bank:0,trim:.5,
-  t:0,speed:0,sink:0,agl:0,trailT:0,lift:0
+  t:0,speed:0,sink:0,agl:0,trailT:0,
+  lift:0,        // smoothed vertical air speed under the glider (+ up), m/s
+  sinkNet:0,     // sink minus lift: the glider's actual descent rate (negative = climbing)
+  air:null       // latest { w, thermal, ridge } sample
 };
 const keys={};
 
-let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=Infinity;
-for(let i=0;i<positions.length;i+=3){
-  const vx=positions[i];
-  const vz=positions[i+2];
-  if(vx<minX)minX=vx;
-  if(vx>maxX)maxX=vx;
-  if(vz<minZ)minZ=vz;
-  if(vz>maxZ)maxZ=vz;
-}
-
-function liftTerrainAt(x,z){
+/* ───────── Lift: thermals + ridge lift ───────── */
+// Ground height for the lift maths: the lake surface is the floor over water.
+const liftTerrain=(x,z)=>{
   const g=groundAt(x,z);
-  if(!Number.isFinite(g))return NaN;
-  return inLake(x,z)?Math.max(g,LAKE_LEVEL):g;
-}
-
-const sunHoriz=new THREE.Vector2(sun.position.x,sun.position.z).normalize();
-const wind=makeWind(250,6);
-
-const airField=new ThermalField({
-  terrain:liftTerrainAt,
-  bounds:{minX,maxX,minZ,maxZ},
-  wind,
-  count:9,
-  route:{from:launchLocal,to:landingLocal},
-  sunDir:{x:sunHoriz.x,z:sunHoriz.y},
+  return Number.isNaN(g)?NaN:Math.max(g,LAKE_LEVEL);
+};
+const liftBounds=(()=>{
+  const a=localXY(AREA.minLon,AREA.minLat);
+  const b=localXY(AREA.maxLon,AREA.maxLat);
+  return {
+    minX:Math.min(a.x,b.x),maxX:Math.max(a.x,b.x),
+    minZ:Math.min(a.z,b.z),maxZ:Math.max(a.z,b.z)
+  };
+})();
+const sunHoriz=Math.hypot(sun.position.x,sun.position.z);
+const lift=createLiftSystem({
+  THREE,scene,renderer,
+  terrain:liftTerrain,
+  sy,
+  getExaggeration:()=>exaggeration,
+  baseElevation:BASE_ELEVATION,
   lakeLevel:LAKE_LEVEL,
-  maxTop:2200
+  bounds:liftBounds,
+  route:{from:launchLocal,to:landingLocal},   // keeps a couple of thermals near the flight line
+  sunDir:{x:sun.position.x/sunHoriz,z:sun.position.z/sunHoriz},
+  wind:{fromDeg:LIFT.windFromDeg,speed:LIFT.windSpeed},
+  options:{
+    thermalCount:LIFT.thermalCount,
+    strengthRange:LIFT.thermalStrength,
+    radiusRange:LIFT.thermalRadius,
+    cloudBase:LIFT.cloudBase,
+    ridge:{maxUp:LIFT.ridgeMax}
+  }
 });
-
-/* ───────── Bird Flock Event Helpers ───────── */
-let birdEvent = null;
-
-function getGroundSceneY(x, z) {
-  const g = groundAt(x, z);
-  if (Number.isNaN(g)) return sy(LAKE_LEVEL);
-  const elev = inLake(x, z) ? Math.max(g, LAKE_LEVEL) : g;
-  return sy(elev);
-}
-
-function triggerBirdFlock(side = 1) {
-  if (birdEvent && !birdEvent.finished) return;
-  birdEvent = new BirdStrikeEvent({
-    duration: 8,
-    count: 20,
-    side,
-    spread: 16,
-    flockScale: 4.5
-  });
-  birdEvent.start({
-    scene,
-    gliderState: {
-      x: F.x,
-      y: sy(F.alt),
-      z: F.z,
-      bearing: F.bearing
-    },
-    getGroundSceneY
-  });
-}
 
 const trailMax=4000;
 const trailPos=new Float32Array(trailMax*3);
@@ -648,9 +680,11 @@ function resetFlight(){
   F.speed=0;
   F.sink=0;
   F.lift=0;
+  F.sinkNet=0;
+  F.air=null;
+  lift.reseed();               // a fresh set of thermals for every flight
   trailN=0;
   trailGeo.setDrawRange(0,0);
-  airField.reseed();
   $('result').style.display='none';
   $('ready').style.display='block';
   $('launch').disabled=false;
@@ -717,13 +751,17 @@ function stepFlight(dt){
     .9*Math.pow(F.bank/FLY.bankMax,2)
   )*ease;
 
-  const air=airField.sample(F.x,F.z,F.alt);
-  F.lift=air.w;
+  // The air itself: thermals and ridge lift move the whole air mass up or down.
+  // The glider responds smoothly so crossing the edge of a thermal is a surge, not a jolt.
+  const air=lift.sample(F.x,F.z,F.alt);
+  F.air=air;
+  F.lift+=(air.w*ease-F.lift)*Math.min(1,dt*LIFT.smoothing);
+  F.sinkNet=F.sink-F.lift;
 
   F.bearing+=F.bank*FLY.turnRate*dt;
   F.x+=Math.sin(F.bearing)*F.speed*dt;
   F.z-=Math.cos(F.bearing)*F.speed*dt;
-  F.alt+=(air.w-F.sink)*ease*dt;
+  F.alt-=F.sinkNet*dt;
 
   if(F.t<3)F.alt+=FLY.launchBoost/3*dt;
 
@@ -760,9 +798,8 @@ function updateCamera(){
   glider.rotation.set(0,Math.PI-F.bearing,F.bank);
 
   if(mode==='fpv'){
-    const netVertical=(F.lift-F.sink)*(F.state==='flying'?1:0);
     const pitch=F.state==='flying'
-      ?Math.atan2(netVertical*exaggeration,Math.max(F.speed,1))-.04
+      ?-Math.atan2(F.sink*exaggeration,Math.max(F.speed,1))-.04
       :-.04;
     camera.position.set(F.x,y,F.z);
     camera.rotation.set(pitch,-F.bearing,-F.bank,'YXZ');
@@ -781,12 +818,12 @@ function updateHud(){
   $('fAlt').textContent=Math.round(F.alt)+' m';
   $('fAgl').textContent=Math.round(F.agl||F.alt-launchGround)+' m';
   $('fSpd').textContent=Math.round(F.speed*3.6)+' km/h';
-  $('fSink').textContent=F.sink.toFixed(1)+' m/s';
+  // Net descent rate: sink minus lift. Negative means you are climbing.
+  $('fSink').textContent=F.sinkNet.toFixed(1)+' m/s';
   $('fDist').textContent=(dist/1000).toFixed(2)+' km';
 
   const need=dist/Math.max(hAbove,1);
-  const effectiveSink=Math.max(F.sink-F.lift,.1);
-  const have=F.state==='flying'?F.speed/effectiveSink:0;
+  const have=F.state==='flying'?F.speed/Math.max(F.sinkNet,.1):0;
   const r=$('reach');
 
   if(F.state==='flying'){
@@ -846,7 +883,7 @@ addEventListener('keydown',e=>{
   if(e.code==='Space')(F.state==='ready'?launch():F.state==='ended'&&resetFlight());
   if(e.code==='KeyR')resetFlight();
   if(e.code==='KeyM')setMode(mode==='fpv'?'map':'fpv');
-  if(e.code==='KeyB'&&F.state==='flying')triggerBirdFlock(Math.random()<0.5?-1:1);
+  if(e.code==='KeyT')lift.toggleVisible();   // show / hide the thermal and ridge-lift wisps
 });
 addEventListener('keyup',e=>{keys[e.code]=false;});
 addEventListener('blur',()=>{
@@ -866,11 +903,10 @@ function animate(){
   requestAnimationFrame(animate);
   const delta=Math.min(clock.getDelta(),.05);
   stepFlight(delta);
-  airField.step(delta);
 
-  if (birdEvent) {
-    const active = birdEvent.update(delta);
-    if (!active) birdEvent = null;
+  if(birdEvent){
+    const active=birdEvent.update(delta);
+    if(!active)birdEvent=null;
   }
 
   for(const water of waterMeshes){
@@ -878,6 +914,19 @@ function animate(){
   }
 
   updateCamera();
+
+  // Thermals and ridge lift: age them only while flying; wisps cluster around the
+  // glider in cockpit view, or around the whole route in map view.
+  lift.update(delta,{
+    camera,
+    focusX:mode==='fpv'?F.x:initialTarget.x,
+    focusZ:mode==='fpv'?F.z:initialTarget.z,
+    mapView:mode==='map',
+    advance:F.state==='flying',
+    air:F.state==='flying'?F.air:null,
+    lift:F.lift
+  });
+
   updateHud();
   renderer.render(scene,camera);
 }
