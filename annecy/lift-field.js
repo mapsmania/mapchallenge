@@ -297,3 +297,4 @@ sample(x, z, alt) {
     thermalQuality
   };
 }
+}
