@@ -4,6 +4,9 @@ import { Water } from 'three/addons/objects/Water.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { BirdStrikeEvent } from './BirdStrikeEvent.js';
 import { createLiftSystem } from './lift.js';
+import { createRecords, formatTime } from './records.js';
+import { createTutorial } from './tutorial.js';
+import { createPanels } from './ui.js';
 
 let birdEvent = null;
 
@@ -631,6 +634,61 @@ let trailN=0;
 const $=id=>document.getElementById(id);
 let mode='fpv';
 
+/* ───────── Game modes, records, tutorial ───────── */
+// 'landing'   : land as close to the Doussard target as possible
+// 'endurance' : stay in the air as long as possible (unlocked after the first flight)
+const records=createRecords();
+let gameMode=records.getGameMode();
+
+const panels=createPanels({
+  records,
+  onModeChange:m=>{if(F.state!=='flying')setGameMode(m);},
+  onReplayTutorial:()=>{
+    if(F.state==='ended')resetFlight();
+    tutorial.start();
+  }
+});
+
+const tutorial=createTutorial({
+  flight:F,
+  keys,
+  getGameMode:()=>gameMode,
+  info:{
+    descent:Math.round((launchGround-landingGround)/10)*10,
+    lzRadius:FLY.lzRadius,
+    cloudBase:LIFT.cloudBase
+  },
+  onClose:()=>records.markTutorialDone()
+});
+
+const readyHtml=m=>
+  'READY ON THE RAMP<br><small style="font-size:11px;letter-spacing:.05em">Press LAUNCH or Space</small>'+
+  (m==='endurance'
+    ?'<br><small style="font-size:11px;letter-spacing:.05em">Endurance: stay airborne as long as you can</small>'
+    :'');
+
+function applyGameModeUI(){
+  const landing=gameMode==='landing';
+  panels.setMode(gameMode);
+  // Landing-zone visuals only make sense when the landing is the objective.
+  landingMarker.group.visible=landing;
+  ring.visible=landing;
+  beam.visible=landing;
+  $('nav').style.display=landing?'':'none';
+  $('fDist').parentElement.querySelector('small').textContent=landing?'TO LZ':'TIME';
+  $('ready').innerHTML=readyHtml(gameMode);
+}
+
+function setGameMode(m){
+  if(m==='endurance'&&!records.isEnduranceUnlocked())return;
+  if(m===gameMode)return;
+  gameMode=m;
+  records.setGameMode(m);
+  resetFlight();
+  applyGameModeUI();
+  if(tutorial.isActive())tutorial.start();   // re-word the open tutorial card for the new mode
+}
+
 function setMode(m){
   mode=m;
   controls.enabled=m==='map';
@@ -688,6 +746,8 @@ function resetFlight(){
   $('result').style.display='none';
   $('ready').style.display='block';
   $('launch').disabled=false;
+  panels.clearResult();
+  panels.setBusy(false);
 }
 
 function launch(){
@@ -695,16 +755,27 @@ function launch(){
   F.state='flying';
   $('ready').style.display='none';
   $('launch').disabled=true;
+  panels.setBusy(true);   // the mode can't change mid-flight
 }
 
-function finish(title,text){
+// outcome: 'perfect' | 'good' | 'off-field' | 'landed' | 'splash' | 'crash' | 'oob'
+function finish(title,text,outcome='other',dist=null){
   F.state='ended';
 
   // Switch to the map view to show the completed flight
   setMode('map');
 
+  // Log the flight. The first finished flight also unlocks Endurance and ends the tutorial.
+  tutorial.stop();
+  const logged=records.logFlight(gameMode,{outcome,dist,t:F.t});
+  const unlocked=records.markFirstFlightDone();
+  if(unlocked)records.markTutorialDone();
+
   $('rTitle').textContent=title;
   $('rText').textContent=text;
+  panels.showResult({mode:gameMode,logged,dist,t:F.t,unlocked});
+  panels.refresh();
+  panels.setBusy(false);
   $('result').style.display='grid';
 }
 
@@ -718,18 +789,29 @@ function land(){
     g([30,0])-g([-30,0]),
     g([0,30])-g([0,-30])
   )/60;
+  if(gameMode==='endurance'){
+    const air=formatTime(F.t,true);
+    if(inLake(F.x,F.z))
+      finish('Splashdown!',`You ditched in the lake after ${air} in the air.`,'splash',d);
+    else if(slope>0.45)
+      finish('Crash landing',`You hit a steep hillside after ${air} in the air.`,'crash',d);
+    else
+      finish('Back on the ground',`You touched down safely after ${air} in the air.`,'landed',d);
+    return;
+  }
+
   const time=`Flight time ${Math.round(F.t)} s.`;
 
   if(inLake(F.x,F.z))
-    finish('Splashdown!',`You ditched in the lake, ${d} m from the landing zone. ${time}`);
+    finish('Splashdown!',`You ditched in the lake, ${d} m from the landing zone. ${time}`,'splash',d);
   else if(slope>0.45)
-    finish('Crash landing',`You hit a steep hillside, ${d} m from the landing zone. ${time}`);
+    finish('Crash landing',`You hit a steep hillside, ${d} m from the landing zone. ${time}`,'crash',d);
   else if(d<FLY.lzRadius)
-    finish('Perfect landing',`Touched down ${d} m from the Doussard target. ${time}`);
+    finish('Perfect landing',`Touched down ${d} m from the Doussard target. ${time}`,'perfect',d);
   else if(d<400)
-    finish('Good landing',`Safe on the ground ${d} m from the landing zone. ${time}`);
+    finish('Good landing',`Safe on the ground ${d} m from the landing zone. ${time}`,'good',d);
   else
-    finish('Landed off-field',`Safe, but ${d} m from the Doussard landing zone. ${time}`);
+    finish('Landed off-field',`Safe, but ${d} m from the Doussard landing zone. ${time}`,'off-field',d);
 }
 
 function stepFlight(dt){
@@ -771,7 +853,13 @@ function stepFlight(dt){
 
   let ground=groundAt(F.x,F.z);
   if(Number.isNaN(ground)){
-    finish('Out of bounds','You left the flight zone.');
+    finish(
+      'Out of bounds',
+      gameMode==='endurance'
+        ?`You left the flight zone after ${formatTime(F.t,true)} in the air.`
+        :'You left the flight zone.',
+      'oob'
+    );
     return;
   }
 
@@ -824,17 +912,24 @@ function updateHud(){
   $('fSpd').textContent=Math.round(F.speed*3.6)+' km/h';
   // Net descent rate: sink minus lift. Negative means you are climbing.
   $('fSink').textContent=F.sinkNet.toFixed(1)+' m/s';
-  $('fDist').textContent=(dist/1000).toFixed(2)+' km';
-
-  const need=dist/Math.max(hAbove,1);
-  const have=F.state==='flying'?F.speed/Math.max(F.sinkNet,.1):0;
   const r=$('reach');
 
-  if(F.state==='flying'){
-    r.textContent=have>need*1.05?'✓ in range':'✗ too far';
-    r.style.color=have>need*1.05?'#6ee7a0':'#ff8a7a';
-    }else{
+  if(gameMode==='endurance'){
+    // The flight clock replaces the distance-to-landing-zone readout.
+    $('fDist').textContent=formatTime(F.t);
     r.textContent='';
+  }else{
+    $('fDist').textContent=(dist/1000).toFixed(2)+' km';
+
+    const need=dist/Math.max(hAbove,1);
+    const have=F.state==='flying'?F.speed/Math.max(F.sinkNet,.1):0;
+
+    if(F.state==='flying'){
+      r.textContent=have>need*1.05?'✓ in range':'✗ too far';
+      r.style.color=have>need*1.05?'#6ee7a0':'#ff8a7a';
+    }else{
+      r.textContent='';
+    }
   }
 
   // Thermal centering indicator
@@ -925,7 +1020,10 @@ status.textContent=`Loaded ${lakeRings.length} lake ring(s) (${totalPts.toLocale
 
 resetFlight();
 setMode('fpv');
+applyGameModeUI();
+panels.refresh();
 loading.style.display='none';
+if(!records.isTutorialDone())tutorial.start();   // first-time players get the guided flight
 
 const clock = new THREE.Clock();
 
@@ -933,6 +1031,7 @@ function animate(){
   requestAnimationFrame(animate);
   const delta=Math.min(clock.getDelta(),.05);
   stepFlight(delta);
+  tutorial.update(delta);
 
   if(birdEvent){
     const active=birdEvent.update(delta);
