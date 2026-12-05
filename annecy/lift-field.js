@@ -255,19 +255,45 @@ export class ThermalField {
     }
   }
 
-  sample(x, z, alt) {
-    let thermal = 0;
-    let strongest = 0;
-    let thermalId = 0;
-    for (const th of this.thermals) {
-      const w = thermalLift(th, x, z, alt);
-      thermal += w;
-      if (Math.abs(w) > Math.abs(strongest)) {
-        strongest = w;
-        thermalId = th.id;
-      }
+  
+sample(x, z, alt) {
+  let thermal = 0;
+  let strongest = 0;
+  let thermalId = 0;
+  let thermalDistance = Infinity;
+  let thermalRadius = 0;
+  let thermalQuality = 0;
+
+  for (const th of this.thermals) {
+    const w = thermalLift(th, x, z, alt);
+
+    thermal += w;
+
+    if (Math.abs(w) > Math.abs(strongest)) {
+      strongest = w;
+      thermalId = th.id;
+
+      const c = thermalCentre(th, alt);
+      const radius = thermalRadiusAt(th, alt);
+      const distance = Math.hypot(x - c.x, z - c.z);
+
+      thermalDistance = distance;
+      thermalRadius = radius;
+      thermalQuality = clamp(1 - distance / radius, 0, 1);
     }
-    const ridge = ridgeLift(this.wind, this.terrain, x, z, alt, this.ridge);
-    return { w: thermal + ridge, thermal, ridge, thermalId };
   }
+
+  const ridge = ridgeLift(
+    this.wind, this.terrain, x, z, alt, this.ridge
+  );
+
+  return {
+    w: thermal + ridge,
+    thermal,
+    ridge,
+    thermalId,
+    thermalDistance,
+    thermalRadius,
+    thermalQuality
+  };
 }
