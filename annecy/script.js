@@ -699,6 +699,10 @@ function launch(){
 
 function finish(title,text){
   F.state='ended';
+
+  // Switch to the map view to show the completed flight
+  setMode('map');
+
   $('rTitle').textContent=title;
   $('rText').textContent=text;
   $('result').style.display='grid';
