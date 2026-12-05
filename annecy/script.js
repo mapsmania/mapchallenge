@@ -829,8 +829,30 @@ function updateHud(){
   if(F.state==='flying'){
     r.textContent=have>need*1.05?'✓ in range':'✗ too far';
     r.style.color=have>need*1.05?'#6ee7a0':'#ff8a7a';
-  }else{
+    }else{
     r.textContent='';
+  }
+
+  // Thermal centering indicator
+  const thermal=$('thermal');
+  const quality=F.air?.thermalQuality ?? 0;
+
+  if(F.state==='flying' && F.air?.thermalId){
+    if(quality>.75){
+      thermal.textContent='◎ THERMAL CENTRED';
+      thermal.style.color='#6ee7a0';
+    }else if(quality>.4){
+      thermal.textContent='◉ GOOD LIFT — KEEP CIRCLING';
+      thermal.style.color='#ffd166';
+    }else if(quality>0){
+      thermal.textContent='○ THERMAL NEARBY — TURN IN';
+      thermal.style.color='#ffb07c';
+    }else{
+      thermal.textContent='NO THERMAL';
+      thermal.style.color='#ff8a7a';
+    }
+  }else{
+    thermal.textContent='';
   }
 
   const rel=bearingTo(F.x,F.z,landingLocal.x,landingLocal.z)-F.bearing;
