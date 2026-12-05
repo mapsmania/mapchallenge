@@ -903,6 +903,10 @@ $('launch').addEventListener('click',launch);
 $('again').addEventListener('click',resetFlight);
 $('mapview').addEventListener('click',()=>setMode(mode==='fpv'?'map':'fpv'));
 
+$('closeResult').addEventListener('click',()=>{
+  $('result').style.display='none';
+});
+
 addEventListener('keydown',e=>{
   if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space'].includes(e.code))e.preventDefault();
   keys[e.code]=true;
