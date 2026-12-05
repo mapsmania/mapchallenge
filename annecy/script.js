@@ -7,6 +7,7 @@ import { createLiftSystem } from './lift.js';
 import { createRecords, formatTime } from './records.js';
 import { createTutorial } from './tutorial.js';
 import { createPanels } from './ui.js';
+import { createReplay } from './replay.js';
 
 let birdEvent = null;
 
@@ -727,6 +728,7 @@ function pickBearing(){
 }
 
 function resetFlight(){
+  replay.reset();
   F.state='ready';
   F.x=launchLocal.x;
   F.z=launchLocal.z;
@@ -756,11 +758,13 @@ function launch(){
   $('ready').style.display='none';
   $('launch').disabled=true;
   panels.setBusy(true);   // the mode can't change mid-flight
+  replay.record(F,true);
 }
 
 // outcome: 'perfect' | 'good' | 'off-field' | 'landed' | 'splash' | 'crash' | 'oob'
 function finish(title,text,outcome='other',dist=null){
   F.state='ended';
+  replay.record(F,true);   // final sample so the replay ends exactly where you did
 
   // Switch to the map view to show the completed flight
   setMode('map');
@@ -874,6 +878,8 @@ function stepFlight(dt){
     land();
   }
 
+  replay.record(F);
+
   F.trailT+=dt;
   if(F.trailT>.25&&trailN<trailMax){
     F.trailT=0;
@@ -970,6 +976,20 @@ const initialCam=new THREE.Vector3(
   initialTarget.z+9500
 );
 
+/* ───────── Flight replay ───────── */
+const replay=createReplay({
+  THREE,camera,controls,glider,cockpit,trailGeo,
+  getTrailCount:()=>trailN,
+  sy,
+  getExaggeration:()=>exaggeration,
+  groundY:getGroundSceneY,
+  overview:{pos:initialCam,target:initialTarget},
+  hudIds:['flight','hint'],            // flight instruments aren't meaningful during a replay
+  onDeactivate:()=>setMode(mode),      // puts the normal map view back
+  onResults:()=>{$('result').style.display='grid';},
+  onAgain:resetFlight
+});
+
 function updateExaggeration(value){
   exaggeration=value;
   const arr=terrainGeometry.attributes.position.array;
@@ -998,13 +1018,16 @@ $('launch').addEventListener('click',launch);
 $('again').addEventListener('click',resetFlight);
 $('mapview').addEventListener('click',()=>setMode(mode==='fpv'?'map':'fpv'));
 
+// "Watch flight": hide the result window and play the flight back.
 $('closeResult').addEventListener('click',()=>{
   $('result').style.display='none';
+  if(replay.canReplay())replay.start();
 });
 
 addEventListener('keydown',e=>{
   if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space'].includes(e.code))e.preventDefault();
   keys[e.code]=true;
+  if(replay.isActive()&&replay.handleKey(e.code))return;   // Space, arrows, Esc and 1-5 belong to the replay
   if(e.code==='Space')(F.state==='ready'?launch():F.state==='ended'&&resetFlight());
   if(e.code==='KeyR')resetFlight();
   if(e.code==='KeyM')setMode(mode==='fpv'?'map':'fpv');
@@ -1042,15 +1065,19 @@ function animate(){
     water.material.uniforms.time.value+=delta;
   }
 
-  updateCamera();
+  if(replay.isActive())replay.update(delta);
+  else updateCamera();
 
   // Thermals and ridge lift: age them only while flying; wisps cluster around the
   // glider in cockpit view, or around the whole route in map view.
+  // During a close-up replay the lift markers cluster around the glider, not the whole route.
+  const replayFocus=replay.isActive()?replay.focus():null;
+  const replayNear=Boolean(replayFocus&&replayFocus.close);
   lift.update(delta,{
     camera,
-    focusX:mode==='fpv'?F.x:initialTarget.x,
-    focusZ:mode==='fpv'?F.z:initialTarget.z,
-    mapView:mode==='map',
+    focusX:replayNear?replayFocus.x:mode==='fpv'?F.x:initialTarget.x,
+    focusZ:replayNear?replayFocus.z:mode==='fpv'?F.z:initialTarget.z,
+    mapView:mode==='map'&&!replayNear,
     advance:F.state==='flying',
     air:F.state==='flying'?F.air:null,
     lift:F.lift
