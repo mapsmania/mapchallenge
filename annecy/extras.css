@@ -166,3 +166,8 @@ kbd {
 .hg-seg button:focus-visible, .hg-scrub:focus-visible { outline: 2px solid var(--hg-cyan); outline-offset: 2px; }
 
 .hg-replay-tip { margin: 8px 0 0; color: var(--hg-muted); font-size: 11.5px; }
+
+/* ───────── Roads toggle ───────── */
+.hg-check { display: flex; align-items: center; gap: 8px; margin: 10px 0; color: var(--hg-ink); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; cursor: pointer; }
+.hg-check[hidden] { display: none !important; }
+.hg-check input { accent-color: var(--hg-cyan); width: 15px; height: 15px; margin: 0; }
