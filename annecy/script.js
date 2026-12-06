@@ -49,8 +49,6 @@ addEventListener('keydown', e => {
 // (The bird flock is advanced inside animate() below.)
 
 const LAKE_GEOJSON_URL = 'https://mapsmania.github.io/mapchallenge/lac.geojson';
-const ROAD_GEOJSON_URL = './annecyroads.geojson';
-
 const lakeResponse = await fetch(LAKE_GEOJSON_URL);
 if (!lakeResponse.ok) throw new Error(`Could not load lake GeoJSON: HTTP ${lakeResponse.status}`);
 const LAKE_GEOJSON = await lakeResponse.json();
@@ -79,8 +77,6 @@ const TILE_SIZE = 512;
 const BASE_ELEVATION = 400;
 const LAKE_LEVEL = 447;
 const AREA = { minLon:6.09, maxLon:6.29, minLat:45.75, maxLat:45.93 };
-let exaggeration = 1.6;
-const sy = alt => (alt - BASE_ELEVATION) * exaggeration;
 
 /* ───────── FLIGHT TUNING ───────── */
 const FLY = {
@@ -184,7 +180,7 @@ async function loadTile(x,y){
   await img.decode();
   ctx.drawImage(img,(x-xMin)*TILE_SIZE,(y-yMin)*TILE_SIZE,TILE_SIZE,TILE_SIZE);
   loaded++;
-  if(loadtext)loadtext.textContent=`Loading Mapterhorn elevation tiles… ${loaded}/${cols*rows}`;
+  loadtext.textContent=`Loading Mapterhorn elevation tiles… ${loaded}/${cols*rows}`;
 }
 
 for(let y=yMin;y<=yMax;y++) {
@@ -255,6 +251,7 @@ function inLake(x,z){
   return false;
 }
 
+let exaggeration=1.6;
 const step=2;
 const segX=Math.floor((mosaic.width-1)/step);
 const segY=Math.floor((mosaic.height-1)/step);
@@ -311,7 +308,7 @@ for (let gy = 0; gy <= segY; gy++) {
       h = Math.min(h, LAKE_LEVEL - 3);
     }
     positions[k * 3] = wx;
-    positions[k * 3 + 1] = sy(h);
+    positions[k * 3 + 1] = (h - BASE_ELEVATION) * exaggeration;
     positions[k * 3 + 2] = wz;
     heights[k] = h;
     k++;
@@ -366,7 +363,7 @@ scene.add(terrain);
 
 /* ───────── Lake Water Mesh from GeoJSON Rings ───────── */
 const lakeGroup=new THREE.Group();
-lakeGroup.position.y=sy(LAKE_LEVEL);
+lakeGroup.position.y=(LAKE_LEVEL-BASE_ELEVATION)*exaggeration;
 scene.add(lakeGroup);
 
 const waterMeshes=[];
@@ -439,123 +436,6 @@ for(const ring of lakeRings){
   waterMeshes.push(water);
 }
 
-/* ───────── Roads from annecyroads.geojson ───────── */
-const roadGroup = new THREE.Group();
-scene.add(roadGroup);
-const roadEntries = [];
-
-function roadColorForHighway(highway) {
-  switch (highway) {
-    case 'motorway':
-    case 'motorway_link':
-    case 'trunk':
-    case 'trunk_link':
-      return 0xf59e0b;
-    case 'primary':
-    case 'primary_link':
-      return 0xfde68a;
-    case 'secondary':
-    case 'secondary_link':
-      return 0xe2e8f0;
-    default:
-      return 0x94a3b8;
-  }
-}
-
-function sampleRoadPoints(coords, maxStepMeters = 40) {
-  const sampled = [];
-  for (let i = 0; i < coords.length; i++) {
-    const [lon, lat] = coords[i];
-    const p = localXY(lon, lat);
-    if (sampled.length === 0) {
-      sampled.push(p);
-      continue;
-    }
-    const prev = sampled[sampled.length - 1];
-    const segLen = Math.hypot(p.x - prev.x, p.z - prev.z);
-    if (segLen > maxStepMeters) {
-      const steps = Math.ceil(segLen / maxStepMeters);
-      for (let s = 1; s < steps; s++) {
-        const t = s / steps;
-        sampled.push({
-          x: THREE.MathUtils.lerp(prev.x, p.x, t),
-          z: THREE.MathUtils.lerp(prev.z, p.z, t)
-        });
-      }
-    }
-    sampled.push(p);
-  }
-  return sampled;
-}
-
-function computeRoadY(x, z, yOffsetMeters = 2.5) {
-  const g = groundAt(x, z);
-  const elev = Number.isNaN(g)
-    ? LAKE_LEVEL
-    : (inLake(x, z) ? Math.max(g, LAKE_LEVEL) : g);
-  return sy(elev + yOffsetMeters);
-}
-
-function addRoadLineString(coords, highway) {
-  if (!Array.isArray(coords) || coords.length < 2) return;
-  const sampled = sampleRoadPoints(coords, 40);
-  const positionsArr = new Float32Array(sampled.length * 3);
-
-  for (let i = 0; i < sampled.length; i++) {
-    const pt = sampled[i];
-    positionsArr[i * 3] = pt.x;
-    positionsArr[i * 3 + 1] = computeRoadY(pt.x, pt.z);
-    positionsArr[i * 3 + 2] = pt.z;
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positionsArr, 3));
-
-  const mat = new THREE.LineBasicMaterial({
-    color: roadColorForHighway(highway),
-    transparent: true,
-    opacity: 0.85
-  });
-
-  const line = new THREE.Line(geo, mat);
-  line.frustumCulled = false;
-  roadGroup.add(line);
-  roadEntries.push({ line, sampled });
-}
-
-function updateRoadHeights() {
-  for (const entry of roadEntries) {
-    const posAttr = entry.line.geometry.attributes.position;
-    for (let i = 0; i < entry.sampled.length; i++) {
-      const pt = entry.sampled[i];
-      posAttr.setY(i, computeRoadY(pt.x, pt.z));
-    }
-    posAttr.needsUpdate = true;
-  }
-}
-
-async function loadRoads(url = ROAD_GEOJSON_URL) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Could not load roads GeoJSON: HTTP ${res.status}`);
-  const data = await res.json();
-
-  for (const feature of data.features || []) {
-    const geom = feature.geometry;
-    if (!geom) continue;
-    const highway = feature.properties?.highway;
-
-    if (geom.type === 'LineString') {
-      addRoadLineString(geom.coordinates, highway);
-    } else if (geom.type === 'MultiLineString') {
-      for (const lineCoords of geom.coordinates || []) {
-        addRoadLineString(lineCoords, highway);
-      }
-    }
-  }
-}
-
-await loadRoads();
-
 function makeLabel(text,color){
   const c=document.createElement('canvas');
   c.width=512;c.height=128;
@@ -583,7 +463,7 @@ function addMarker(point){
   const p=localXY(point.lon,point.lat);
   const h=elevationAt(point.lon,point.lat);
   const group=new THREE.Group();
-  group.position.set(p.x,sy(h),p.z);
+  group.position.set(p.x,(h-BASE_ELEVATION)*exaggeration,p.z);
   scene.add(group);
   const mat=new THREE.MeshStandardMaterial({
     color:point.color,
@@ -690,6 +570,8 @@ const startBearing=bearingTo(
   launchLocal.x,launchLocal.z,
   landingLocal.x,landingLocal.z
 )+THREE.MathUtils.degToRad(FLY.startTurnDeg);
+
+const sy=alt=>(alt-BASE_ELEVATION)*exaggeration;
 
 const F={
   state:'ready',
@@ -1113,19 +995,17 @@ function updateExaggeration(value){
   const arr=terrainGeometry.attributes.position.array;
 
   for(let i=0;i<heights.length;i++){
-    arr[i*3+1]=sy(heights[i]);
+    arr[i*3+1]=(heights[i]-BASE_ELEVATION)*exaggeration;
   }
 
   terrainGeometry.attributes.position.needsUpdate=true;
   terrainGeometry.computeVertexNormals();
 
-  lakeGroup.position.y=sy(LAKE_LEVEL);
+  lakeGroup.position.y=(LAKE_LEVEL-BASE_ELEVATION)*exaggeration;
 
   for(const m of [launchMarker,landingMarker]){
-    m.group.position.y=sy(elevationAt(m.point.lon,m.point.lat));
+    m.group.position.y=(elevationAt(m.point.lon,m.point.lat)-BASE_ELEVATION)*exaggeration;
   }
-
-  updateRoadHeights();
 }
 
 $('exaggeration').addEventListener('input',e=>{
@@ -1150,49 +1030,67 @@ addEventListener('keydown',e=>{
   if(replay.isActive()&&replay.handleKey(e.code))return;   // Space, arrows, Esc and 1-5 belong to the replay
   if(e.code==='Space')(F.state==='ready'?launch():F.state==='ended'&&resetFlight());
   if(e.code==='KeyR')resetFlight();
+  if(e.code==='KeyM')setMode(mode==='fpv'?'map':'fpv');
+  if(e.code==='KeyT')lift.toggleVisible();   // show / hide the thermal and ridge-lift wisps
+});
+addEventListener('keyup',e=>{keys[e.code]=false;});
+addEventListener('blur',()=>{
+  for(const c in keys)keys[c]=false;
 });
 
-addEventListener('keyup',e=>{
-  keys[e.code]=false;
-});
+const totalPts=lakeRings.reduce((s,r)=>s+r.length,0);
+status.textContent=`Loaded ${lakeRings.length} lake ring(s) (${totalPts.toLocaleString()} pts) · Mapterhorn zoom ${ZOOM} · ${cols*rows} tiles`;
+
+resetFlight();
+setMode('fpv');
+applyGameModeUI();
+panels.refresh();
+loading.style.display='none';
+if(!records.isTutorialDone())tutorial.start();   // first-time players get the guided flight
+
+const clock = new THREE.Clock();
+
+function animate(){
+  requestAnimationFrame(animate);
+  const delta=Math.min(clock.getDelta(),.05);
+  stepFlight(delta);
+  tutorial.update(delta);
+
+  if(birdEvent){
+    const active=birdEvent.update(delta);
+    if(!active)birdEvent=null;
+  }
+
+  for(const water of waterMeshes){
+    water.material.uniforms.time.value+=delta;
+  }
+
+  if(replay.isActive())replay.update(delta);
+  else updateCamera();
+
+  // Thermals and ridge lift: age them only while flying; wisps cluster around the
+  // glider in cockpit view, or around the whole route in map view.
+  // During a close-up replay the lift markers cluster around the glider, not the whole route.
+  const replayFocus=replay.isActive()?replay.focus():null;
+  const replayNear=Boolean(replayFocus&&replayFocus.close);
+  lift.update(delta,{
+    camera,
+    focusX:replayNear?replayFocus.x:mode==='fpv'?F.x:initialTarget.x,
+    focusZ:replayNear?replayFocus.z:mode==='fpv'?F.z:initialTarget.z,
+    mapView:mode==='map'&&!replayNear,
+    advance:F.state==='flying',
+    air:F.state==='flying'?F.air:null,
+    lift:F.lift
+  });
+
+  updateHud();
+  renderer.render(scene,camera);
+}
+animate();
 
 addEventListener('resize',()=>{
   camera.aspect=innerWidth/innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth,innerHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));
 });
-
-resetFlight();
-applyGameModeUI();
-setMode('fpv');
-if(loading)loading.style.display='none';
-
-let prevT=performance.now();
-
-function animate(now){
-  requestAnimationFrame(animate);
-  const dt=Math.min((now-prevT)/1000,0.05);
-  prevT=now;
-
-  for(const w of waterMeshes){
-    w.material.uniforms.time.value+=dt*0.6;
-  }
-
-  if(replay.isActive()){
-    replay.update(dt);
-  }else{
-    stepFlight(dt);
-    updateCamera();
-    updateHud();
-    tutorial.update(dt);
-  }
-
-  if(lift.update)lift.update(dt);
-  if(birdEvent && !birdEvent.finished){
-    birdEvent.update(dt);
-  }
-
-  renderer.render(scene,camera);
-}
-
-requestAnimationFrame(animate);
