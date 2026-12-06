@@ -49,6 +49,8 @@ addEventListener('keydown', e => {
 // (The bird flock is advanced inside animate() below.)
 
 const LAKE_GEOJSON_URL = 'https://mapsmania.github.io/mapchallenge/lac.geojson';
+const ROAD_GEOJSON_URL = './annecyroads.geojson';
+
 const lakeResponse = await fetch(LAKE_GEOJSON_URL);
 if (!lakeResponse.ok) throw new Error(`Could not load lake GeoJSON: HTTP ${lakeResponse.status}`);
 const LAKE_GEOJSON = await lakeResponse.json();
@@ -180,7 +182,7 @@ async function loadTile(x,y){
   await img.decode();
   ctx.drawImage(img,(x-xMin)*TILE_SIZE,(y-yMin)*TILE_SIZE,TILE_SIZE,TILE_SIZE);
   loaded++;
-  loadtext.textContent=`Loading Mapterhorn elevation tiles… ${loaded}/${cols*rows}`;
+  if(loadtext)loadtext.textContent=`Loading Mapterhorn elevation tiles… ${loaded}/${cols*rows}`;
 }
 
 for(let y=yMin;y<=yMax;y++) {
@@ -437,11 +439,8 @@ for(const ring of lakeRings){
 }
 
 /* ───────── Roads from annecyroads.geojson ───────── */
-const ROAD_GEOJSON_URL = './annecyroads.geojson';
 const roadGroup = new THREE.Group();
 scene.add(roadGroup);
-
-// Stores { line, coords } so updateExaggeration() can re-drape roads cleanly
 const roadEntries = [];
 
 function roadColorForHighway(highway) {
@@ -450,15 +449,15 @@ function roadColorForHighway(highway) {
     case 'motorway_link':
     case 'trunk':
     case 'trunk_link':
-      return 0xf59e0b; // amber
+      return 0xf59e0b;
     case 'primary':
     case 'primary_link':
-      return 0xfde68a; // warm cream/gold
+      return 0xfde68a;
     case 'secondary':
     case 'secondary_link':
-      return 0xe2e8f0; // light slate
+      return 0xe2e8f0;
     default:
-      return 0x94a3b8; // tertiary / muted slate
+      return 0x94a3b8;
   }
 }
 
@@ -1126,6 +1125,8 @@ function updateExaggeration(value){
   for(const m of [launchMarker,landingMarker]){
     m.group.position.y=(elevationAt(m.point.lon,m.point.lat)-BASE_ELEVATION)*exaggeration;
   }
+
+  updateRoadHeights();
 }
 
 $('exaggeration').addEventListener('input',e=>{
@@ -1150,67 +1151,49 @@ addEventListener('keydown',e=>{
   if(replay.isActive()&&replay.handleKey(e.code))return;   // Space, arrows, Esc and 1-5 belong to the replay
   if(e.code==='Space')(F.state==='ready'?launch():F.state==='ended'&&resetFlight());
   if(e.code==='KeyR')resetFlight();
-  if(e.code==='KeyM')setMode(mode==='fpv'?'map':'fpv');
-  if(e.code==='KeyT')lift.toggleVisible();   // show / hide the thermal and ridge-lift wisps
-});
-addEventListener('keyup',e=>{keys[e.code]=false;});
-addEventListener('blur',()=>{
-  for(const c in keys)keys[c]=false;
 });
 
-const totalPts=lakeRings.reduce((s,r)=>s+r.length,0);
-status.textContent=`Loaded ${lakeRings.length} lake ring(s) (${totalPts.toLocaleString()} pts) · Mapterhorn zoom ${ZOOM} · ${cols*rows} tiles`;
-
-resetFlight();
-setMode('fpv');
-applyGameModeUI();
-panels.refresh();
-loading.style.display='none';
-if(!records.isTutorialDone())tutorial.start();   // first-time players get the guided flight
-
-const clock = new THREE.Clock();
-
-function animate(){
-  requestAnimationFrame(animate);
-  const delta=Math.min(clock.getDelta(),.05);
-  stepFlight(delta);
-  tutorial.update(delta);
-
-  if(birdEvent){
-    const active=birdEvent.update(delta);
-    if(!active)birdEvent=null;
-  }
-
-  for(const water of waterMeshes){
-    water.material.uniforms.time.value+=delta;
-  }
-
-  if(replay.isActive())replay.update(delta);
-  else updateCamera();
-
-  // Thermals and ridge lift: age them only while flying; wisps cluster around the
-  // glider in cockpit view, or around the whole route in map view.
-  // During a close-up replay the lift markers cluster around the glider, not the whole route.
-  const replayFocus=replay.isActive()?replay.focus():null;
-  const replayNear=Boolean(replayFocus&&replayFocus.close);
-  lift.update(delta,{
-    camera,
-    focusX:replayNear?replayFocus.x:mode==='fpv'?F.x:initialTarget.x,
-    focusZ:replayNear?replayFocus.z:mode==='fpv'?F.z:initialTarget.z,
-    mapView:mode==='map'&&!replayNear,
-    advance:F.state==='flying',
-    air:F.state==='flying'?F.air:null,
-    lift:F.lift
-  });
-
-  updateHud();
-  renderer.render(scene,camera);
-}
-animate();
+addEventListener('keyup',e=>{
+  keys[e.code]=false;
+});
 
 addEventListener('resize',()=>{
   camera.aspect=innerWidth/innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth,innerHeight);
-  renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));
 });
+
+resetFlight();
+applyGameModeUI();
+setMode('fpv');
+if(loading)loading.style.display='none';
+
+let prevT=performance.now();
+
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt=Math.min((now-prevT)/1000,0.05);
+  prevT=now;
+
+  for(const w of waterMeshes){
+    w.material.uniforms.time.value+=dt*0.6;
+  }
+
+  if(replay.isActive()){
+    replay.update(dt);
+  }else{
+    stepFlight(dt);
+    updateCamera();
+    updateHud();
+    tutorial.update(dt);
+  }
+
+  if(lift.update)lift.update(dt);
+  if(birdEvent && !birdEvent.finished){
+    birdEvent.update(dt);
+  }
+
+  renderer.render(scene,camera);
+}
+
+requestAnimationFrame(animate);
