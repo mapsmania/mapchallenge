@@ -8,6 +8,7 @@ import { createRecords, formatTime } from './records.js';
 import { createTutorial } from './tutorial.js';
 import { createPanels } from './ui.js';
 import { createReplay } from './replay.js';
+import { createRoads, loadRoadsGeoJSON } from './roads.js';
 
 let birdEvent = null;
 
@@ -49,6 +50,13 @@ addEventListener('keydown', e => {
 // (The bird flock is advanced inside animate() below.)
 
 const LAKE_GEOJSON_URL = 'https://mapsmania.github.io/mapchallenge/lac.geojson';
+
+// Roads are decorative: if neither URL loads, the game simply runs without them.
+const ROADS_GEOJSON_URLS = [
+  'https://mapsmania.github.io/mapchallenge/annecy/annecyroads.geojson',
+  'https://raw.githubusercontent.com/mapsmania/mapchallenge/main/annecy/annecyroads.geojson'
+];
+const roadsPromise = loadRoadsGeoJSON(ROADS_GEOJSON_URLS);   // runs while the lake and tiles load
 const lakeResponse = await fetch(LAKE_GEOJSON_URL);
 if (!lakeResponse.ok) throw new Error(`Could not load lake GeoJSON: HTTP ${lakeResponse.status}`);
 const LAKE_GEOJSON = await lakeResponse.json();
@@ -360,6 +368,20 @@ const terrain = new THREE.Mesh(
 );
 terrain.frustumCulled=false;
 scene.add(terrain);
+
+// Height of the terrain *mesh* (not the raw DEM) at a point, for anything that must sit on it.
+// The grid cell is split along the b-c diagonal, matching the triangles built above.
+function terrainMeshHeightAt(x,z){
+  const gx=(x/metersPerPixel+centerPx.x-xMin*TILE_SIZE)/step;
+  const gy=(z/metersPerPixel+centerPx.y-yMin*TILE_SIZE)/step;
+  if(!(gx>=0&&gy>=0&&gx<segX&&gy<segY))return NaN;
+  const ix=Math.floor(gx),iy=Math.floor(gy),fx=gx-ix,fy=gy-iy;
+  const a=iy*(segX+1)+ix,b=a+1,c=a+segX+1,d=c+1;
+  const ha=heights[a],hb=heights[b],hc=heights[c],hd=heights[d];
+  return fx+fy<=1
+    ?ha+fx*(hb-ha)+fy*(hc-ha)
+    :hd+(1-fx)*(hc-hd)+(1-fy)*(hb-hd);
+}
 
 /* ───────── Lake Water Mesh from GeoJSON Rings ───────── */
 const lakeGroup=new THREE.Group();
@@ -990,6 +1012,29 @@ const replay=createReplay({
   onAgain:resetFlight
 });
 
+/* ───────── Roads ───────── */
+const roads=createRoads({
+  THREE,scene,
+  localXY,
+  heightAt:terrainMeshHeightAt,
+  baseElevation:BASE_ELEVATION,
+  getExaggeration:()=>exaggeration,
+  minElevation:LAKE_LEVEL+1          // never let a shoreline road dip under the water
+});
+loadtext.textContent='Draping roads over the terrain…';
+const roadsData=await roadsPromise;
+if(roadsData)roads.build(roadsData);
+
+const roadsRow=document.createElement('label');
+roadsRow.className='hg-check';
+roadsRow.innerHTML='<input type="checkbox" id="roadsToggle" checked> Show roads <kbd>L</kbd>';
+roadsRow.hidden=!roads.hasRoads();
+$('exaggeration').closest('.control').after(roadsRow);
+$('roadsToggle').addEventListener('change',e=>{
+  roads.setVisible(e.target.checked);
+  e.target.blur();   // keep Space for launching
+});
+
 function updateExaggeration(value){
   exaggeration=value;
   const arr=terrainGeometry.attributes.position.array;
@@ -1002,6 +1047,7 @@ function updateExaggeration(value){
   terrainGeometry.computeVertexNormals();
 
   lakeGroup.position.y=(LAKE_LEVEL-BASE_ELEVATION)*exaggeration;
+  roads.updateHeights();
 
   for(const m of [launchMarker,landingMarker]){
     m.group.position.y=(elevationAt(m.point.lon,m.point.lat)-BASE_ELEVATION)*exaggeration;
@@ -1031,6 +1077,10 @@ addEventListener('keydown',e=>{
   if(e.code==='Space')(F.state==='ready'?launch():F.state==='ended'&&resetFlight());
   if(e.code==='KeyR')resetFlight();
   if(e.code==='KeyM')setMode(mode==='fpv'?'map':'fpv');
+  if(e.code==='KeyL'&&roads.hasRoads()){   // show / hide the roads
+    roads.toggle();
+    $('roadsToggle').checked=roads.isVisible();
+  }
   if(e.code==='KeyT')lift.toggleVisible();   // show / hide the thermal and ridge-lift wisps
 });
 addEventListener('keyup',e=>{keys[e.code]=false;});
@@ -1039,7 +1089,9 @@ addEventListener('blur',()=>{
 });
 
 const totalPts=lakeRings.reduce((s,r)=>s+r.length,0);
-status.textContent=`Loaded ${lakeRings.length} lake ring(s) (${totalPts.toLocaleString()} pts) · Mapterhorn zoom ${ZOOM} · ${cols*rows} tiles`;
+status.textContent=`Loaded ${lakeRings.length} lake ring(s) (${totalPts.toLocaleString()} pts) · `
+  +(roads.hasRoads()?`${roads.stats.roads.toLocaleString()} roads (${roads.stats.km} km) · `:'roads unavailable · ')
+  +`Mapterhorn zoom ${ZOOM} · ${cols*rows} tiles`;
 
 resetFlight();
 setMode('fpv');
