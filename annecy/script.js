@@ -9,6 +9,7 @@ import { createTutorial } from './tutorial.js';
 import { createPanels } from './ui.js';
 import { createReplay } from './replay.js';
 import { createRoads, loadRoadsGeoJSON } from './roads.js';
+import { createBuildings, loadBuildingsBinary } from './buildings.js';
 
 let birdEvent = null;
 
@@ -57,6 +58,13 @@ const ROADS_GEOJSON_URLS = [
   'https://raw.githubusercontent.com/mapsmania/mapchallenge/main/annecy/annecyroads.geojson'
 ];
 const roadsPromise = loadRoadsGeoJSON(ROADS_GEOJSON_URLS);   // runs while the lake and tiles load
+
+// Buildings: the compact file written by make_buildings.py (about 0.5 MB, not the 20 MB GeoJSON).
+const BUILDINGS_URLS = [
+  'https://mapsmania.github.io/mapchallenge/annecy/buildings.bin',
+  'https://raw.githubusercontent.com/mapsmania/mapchallenge/main/annecy/buildings.bin'
+];
+const buildingsPromise = loadBuildingsBinary(BUILDINGS_URLS);
 const lakeResponse = await fetch(LAKE_GEOJSON_URL);
 if (!lakeResponse.ok) throw new Error(`Could not load lake GeoJSON: HTTP ${lakeResponse.status}`);
 const LAKE_GEOJSON = await lakeResponse.json();
@@ -1035,6 +1043,32 @@ $('roadsToggle').addEventListener('change',e=>{
   e.target.blur();   // keep Space for launching
 });
 
+/* ───────── Buildings ───────── */
+const buildings=createBuildings({
+  THREE,scene,
+  localXY,
+  heightAt:terrainMeshHeightAt,
+  baseElevation:BASE_ELEVATION,
+  getExaggeration:()=>exaggeration,
+  minElevation:LAKE_LEVEL+1
+});
+loadtext.textContent='Raising buildings…';
+const buildingsData=await buildingsPromise;
+if(buildingsData){
+  await new Promise(r=>setTimeout(r,0));   // let the loading message paint before the heavy build
+  buildings.build(buildingsData);
+}
+
+const buildingsRow=document.createElement('label');
+buildingsRow.className='hg-check';
+buildingsRow.innerHTML='<input type="checkbox" id="buildingsToggle" checked> Show buildings <kbd>H</kbd>';
+buildingsRow.hidden=!buildings.hasBuildings();
+roadsRow.after(buildingsRow);
+$('buildingsToggle').addEventListener('change',e=>{
+  buildings.setVisible(e.target.checked);
+  e.target.blur();
+});
+
 function updateExaggeration(value){
   exaggeration=value;
   const arr=terrainGeometry.attributes.position.array;
@@ -1048,6 +1082,7 @@ function updateExaggeration(value){
 
   lakeGroup.position.y=(LAKE_LEVEL-BASE_ELEVATION)*exaggeration;
   roads.updateHeights();
+  buildings.updateHeights();
 
   for(const m of [launchMarker,landingMarker]){
     m.group.position.y=(elevationAt(m.point.lon,m.point.lat)-BASE_ELEVATION)*exaggeration;
@@ -1081,6 +1116,10 @@ addEventListener('keydown',e=>{
     roads.toggle();
     $('roadsToggle').checked=roads.isVisible();
   }
+  if(e.code==='KeyH'&&buildings.hasBuildings()){   // show / hide the buildings
+    buildings.toggle();
+    $('buildingsToggle').checked=buildings.isVisible();
+  }
   if(e.code==='KeyT')lift.toggleVisible();   // show / hide the thermal and ridge-lift wisps
 });
 addEventListener('keyup',e=>{keys[e.code]=false;});
@@ -1091,6 +1130,7 @@ addEventListener('blur',()=>{
 const totalPts=lakeRings.reduce((s,r)=>s+r.length,0);
 status.textContent=`Loaded ${lakeRings.length} lake ring(s) (${totalPts.toLocaleString()} pts) · `
   +(roads.hasRoads()?`${roads.stats.roads.toLocaleString()} roads (${roads.stats.km} km) · `:'roads unavailable · ')
+  +(buildings.hasBuildings()?`${buildings.stats.buildings.toLocaleString()} buildings · `:'buildings unavailable · ')
   +`Mapterhorn zoom ${ZOOM} · ${cols*rows} tiles`;
 
 resetFlight();
