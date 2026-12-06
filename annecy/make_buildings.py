@@ -14,11 +14,13 @@ What it does, in order:
   4. Packs everything into a small binary file (about 0.5 MB instead of 20 MB).
 
 Binary layout (little endian):
-  header : 'HGB1' | uint32 count | float64 lon0 | float64 lat0 | float64 unitDegrees   (32 bytes)
+  header : 'HGB2' | uint32 count | float64 lon0 | float64 lat0 | float64 unitDegrees   (32 bytes)
   each   : uint8 vertexCount | uint8 flags | uint8 height (0.5 m units, total height incl. roof)
+           | uint8 urban (0-255: how built-up the neighbourhood is; town centres are high)
            | uint16 x0 | uint16 y0            (first vertex, in units from lon0 / lat0)
            | then (vertexCount-1) deltas: int8 pairs if flags bit5 is set, else int16 pairs
-  flags  : bit0 = rectangle with gable roof | bits2-4 = kind | bit5 = int8 deltas
+  flags  : bit0 = snapped rectangle | bits2-4 = kind | bit5 = int8 deltas
+           | bits6-7 = roof: 0 flat, 1 gable, 2 hip (rectangles), 3 ridge roof (irregular outlines)
   kind   : 0 house/generic, 1 commercial/industrial, 2 apartments, 3 church, 4 civic, 5 minor
 """
 import argparse
@@ -34,7 +36,6 @@ MIN_AREA = 20.0             # m2: smaller buildings are dropped unless tagged
 MIN_AREA_MINOR = 40.0       # m2: garages, sheds, carports
 RECT_FIT = 0.90             # footprint area / bounding-rectangle area needed to snap to a rectangle
 RECT_MAX_AREA = 600.0       # only snap small and medium buildings; big ones keep their outline
-GABLE_MAX_AREA = 350.0
 URBAN_CELL = 150.0          # m, grid used to judge how built-up a neighbourhood is
 
 LAT0 = 45.84
@@ -154,6 +155,39 @@ def min_area_rect(pts):
     return a, [(x * c - y * s, x * s + y * c) for x, y in corners]
 
 
+IRREGULAR_MAX_AREA = 1500.0   # m2: bigger irregular buildings (shops, factories) stay flat
+IRREGULAR_MAX_VERTS = 20
+
+
+def roof_style(rect, kind, area, roof_shape, r, nverts=4):
+    """0 flat, 1 gable, 2 hip (rectangles), 3 ridge roof (terraces, L-shapes, other outlines)."""
+    if roof_shape in ('flat', 'skillion'):
+        return 0
+    if not rect:
+        if kind in (1, 5) or area > IRREGULAR_MAX_AREA or nverts > IRREGULAR_MAX_VERTS:
+            return 0
+        if kind == 2:
+            return 3 if r < 0.55 else 0            # apartment blocks: often flat-roofed
+        return 3 if r > 0.12 else 0                # houses, old-town buildings, churches, civic
+    if roof_shape in ('hipped', 'half-hipped', 'pyramidal'):
+        return 2
+    if roof_shape == 'gabled':
+        return 1
+    if kind in (1, 5):
+        return 0                                   # sheds, warehouses: flat
+    if kind == 3:
+        return 1                                   # churches: long gabled nave
+    if kind == 4:
+        return 2 if area > 200 else 1
+    if kind == 2:
+        return 2 if r < 0.6 else 1                 # apartment blocks: mostly hipped
+    if area <= 140:
+        return 1 if r < 0.9 else 2                 # houses: gabled, the odd hip
+    if area <= 600:
+        return 2 if r < 0.5 else 1
+    return 0
+
+
 def kind_of(tag):
     return KIND_BY_TAG.get(tag, 0)
 
@@ -232,12 +266,8 @@ def main():
                     pts, rect, area = corners, True, ra
                     stats['snapped_rect'] += 1
 
-            gable = rect and area <= GABLE_MAX_AREA and (
-                roof_shape in ('gabled', 'hipped', 'half-hipped') or
-                (roof_shape not in ('flat', 'skillion', 'pyramidal') and kind in (0, 3, 4)))
-
             items.append(dict(pts=pts, area=area, kind=kind, hgt=hgt, levels=levels,
-                              gable=gable, ident=ident))
+                              rect=rect, roof_shape=roof_shape, ident=ident))
 
     # How built-up is each neighbourhood? Drives height estimates (town centres are taller).
     cover = collections.Counter()
@@ -264,6 +294,9 @@ def main():
         else:
             h = estimate_height(it['kind'], it['area'], urban, unit_hash(it['ident'])); stats['height_estimated'] += 1
         it['h'] = max(2.5, min(127.0, h))
+        it['urban'] = urban
+        it['roof'] = roof_style(it['rect'], it['kind'], it['area'], it['roof_shape'],
+                                unit_hash(str(it['ident']) + 'r'), len(it['pts']))
         out_items.append(it)
 
     # Quantise
@@ -280,17 +313,18 @@ def main():
             q = q[:255]
         dx = [(b[0] - a[0], b[1] - a[1]) for a, b in zip(q, q[1:])]
         small = all(-127 <= d[0] <= 127 and -127 <= d[1] <= 127 for d in dx)
-        flags = (1 if it['gable'] else 0) | (it['kind'] << 2) | (32 if small else 0)
-        buf = struct.pack('<BBBHH', len(q), flags, min(255, round(it['h'] * 2)), q[0][0], q[0][1])
+        flags = (1 if it['rect'] else 0) | (it['kind'] << 2) | (32 if small else 0) | (it['roof'] << 6)
+        buf = struct.pack('<BBBBHH', len(q), flags, min(255, round(it['h'] * 2)),
+                          round(it['urban'] * 255), q[0][0], q[0][1])
         fmt = '<bb' if small else '<hh'
         for d in dx:
             buf += struct.pack(fmt, d[0], d[1])
         blobs.append(buf)
         stats['kind_%d' % it['kind']] += 1
-        stats['gable'] += 1 if it['gable'] else 0
+        stats['roof_%d' % it['roof']] += 1
 
     with open(args.dst, 'wb') as fh:
-        fh.write(b'HGB1' + struct.pack('<Iddd', len(blobs), lon0, lat0, UNIT))
+        fh.write(b'HGB2' + struct.pack('<Iddd', len(blobs), lon0, lat0, UNIT))
         for b in blobs:
             fh.write(b)
 
@@ -300,7 +334,8 @@ def main():
     print(f"dropped (too small)   {stats['dropped_small']:,}")
     print(f"dropped (degenerate)  {stats['dropped_degenerate']:,}")
     print(f"kept                  {len(blobs):,}   ({verts:,} vertices, {verts / max(1, len(blobs)):.1f} per building)")
-    print(f"snapped to rectangle  {stats['snapped_rect']:,}   gable roofs: {stats['gable']:,}")
+    print(f"snapped to rectangle  {stats['snapped_rect']:,}")
+    print(f"roofs                 {stats['roof_1']:,} gable, {stats['roof_2']:,} hip, {stats['roof_3']:,} ridge (irregular), {stats['roof_0']:,} flat")
     print(f"heights               {stats['height_from_tag']:,} from height tag, {stats['height_from_levels']:,} from levels, {stats['height_estimated']:,} estimated")
     print(f"kinds                 " + ', '.join(f"{k}:{stats['kind_%d' % k]:,}" for k in range(6)))
     print(f"wrote {args.dst}: {size / 1024:.0f} KB")
