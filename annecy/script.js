@@ -79,6 +79,8 @@ const TILE_SIZE = 512;
 const BASE_ELEVATION = 400;
 const LAKE_LEVEL = 447;
 const AREA = { minLon:6.09, maxLon:6.29, minLat:45.75, maxLat:45.93 };
+let exaggeration = 1.6;
+const sy = alt => (alt - BASE_ELEVATION) * exaggeration;
 
 /* ───────── FLIGHT TUNING ───────── */
 const FLY = {
@@ -253,7 +255,6 @@ function inLake(x,z){
   return false;
 }
 
-let exaggeration=1.6;
 const step=2;
 const segX=Math.floor((mosaic.width-1)/step);
 const segY=Math.floor((mosaic.height-1)/step);
@@ -310,7 +311,7 @@ for (let gy = 0; gy <= segY; gy++) {
       h = Math.min(h, LAKE_LEVEL - 3);
     }
     positions[k * 3] = wx;
-    positions[k * 3 + 1] = (h - BASE_ELEVATION) * exaggeration;
+    positions[k * 3 + 1] = sy(h);
     positions[k * 3 + 2] = wz;
     heights[k] = h;
     k++;
@@ -365,7 +366,7 @@ scene.add(terrain);
 
 /* ───────── Lake Water Mesh from GeoJSON Rings ───────── */
 const lakeGroup=new THREE.Group();
-lakeGroup.position.y=(LAKE_LEVEL-BASE_ELEVATION)*exaggeration;
+lakeGroup.position.y=sy(LAKE_LEVEL);
 scene.add(lakeGroup);
 
 const waterMeshes=[];
@@ -582,7 +583,7 @@ function addMarker(point){
   const p=localXY(point.lon,point.lat);
   const h=elevationAt(point.lon,point.lat);
   const group=new THREE.Group();
-  group.position.set(p.x,(h-BASE_ELEVATION)*exaggeration,p.z);
+  group.position.set(p.x,sy(h),p.z);
   scene.add(group);
   const mat=new THREE.MeshStandardMaterial({
     color:point.color,
@@ -689,8 +690,6 @@ const startBearing=bearingTo(
   launchLocal.x,launchLocal.z,
   landingLocal.x,landingLocal.z
 )+THREE.MathUtils.degToRad(FLY.startTurnDeg);
-
-const sy=alt=>(alt-BASE_ELEVATION)*exaggeration;
 
 const F={
   state:'ready',
@@ -1114,16 +1113,16 @@ function updateExaggeration(value){
   const arr=terrainGeometry.attributes.position.array;
 
   for(let i=0;i<heights.length;i++){
-    arr[i*3+1]=(heights[i]-BASE_ELEVATION)*exaggeration;
+    arr[i*3+1]=sy(heights[i]);
   }
 
   terrainGeometry.attributes.position.needsUpdate=true;
   terrainGeometry.computeVertexNormals();
 
-  lakeGroup.position.y=(LAKE_LEVEL-BASE_ELEVATION)*exaggeration;
+  lakeGroup.position.y=sy(LAKE_LEVEL);
 
   for(const m of [launchMarker,landingMarker]){
-    m.group.position.y=(elevationAt(m.point.lon,m.point.lat)-BASE_ELEVATION)*exaggeration;
+    m.group.position.y=sy(elevationAt(m.point.lon,m.point.lat));
   }
 
   updateRoadHeights();
