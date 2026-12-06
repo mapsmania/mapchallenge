@@ -436,6 +436,126 @@ for(const ring of lakeRings){
   waterMeshes.push(water);
 }
 
+/* ───────── Roads from annecyroads.geojson ───────── */
+const ROAD_GEOJSON_URL = './annecyroads.geojson';
+const roadGroup = new THREE.Group();
+scene.add(roadGroup);
+
+// Stores { line, coords } so updateExaggeration() can re-drape roads cleanly
+const roadEntries = [];
+
+function roadColorForHighway(highway) {
+  switch (highway) {
+    case 'motorway':
+    case 'motorway_link':
+    case 'trunk':
+    case 'trunk_link':
+      return 0xf59e0b; // amber
+    case 'primary':
+    case 'primary_link':
+      return 0xfde68a; // warm cream/gold
+    case 'secondary':
+    case 'secondary_link':
+      return 0xe2e8f0; // light slate
+    default:
+      return 0x94a3b8; // tertiary / muted slate
+  }
+}
+
+function sampleRoadPoints(coords, maxStepMeters = 40) {
+  const sampled = [];
+  for (let i = 0; i < coords.length; i++) {
+    const [lon, lat] = coords[i];
+    const p = localXY(lon, lat);
+    if (sampled.length === 0) {
+      sampled.push(p);
+      continue;
+    }
+    const prev = sampled[sampled.length - 1];
+    const segLen = Math.hypot(p.x - prev.x, p.z - prev.z);
+    if (segLen > maxStepMeters) {
+      const steps = Math.ceil(segLen / maxStepMeters);
+      for (let s = 1; s < steps; s++) {
+        const t = s / steps;
+        sampled.push({
+          x: THREE.MathUtils.lerp(prev.x, p.x, t),
+          z: THREE.MathUtils.lerp(prev.z, p.z, t)
+        });
+      }
+    }
+    sampled.push(p);
+  }
+  return sampled;
+}
+
+function computeRoadY(x, z, yOffsetMeters = 2.5) {
+  const g = groundAt(x, z);
+  const elev = Number.isNaN(g)
+    ? LAKE_LEVEL
+    : (inLake(x, z) ? Math.max(g, LAKE_LEVEL) : g);
+  return sy(elev + yOffsetMeters);
+}
+
+function addRoadLineString(coords, highway) {
+  if (!Array.isArray(coords) || coords.length < 2) return;
+  const sampled = sampleRoadPoints(coords, 40);
+  const positionsArr = new Float32Array(sampled.length * 3);
+
+  for (let i = 0; i < sampled.length; i++) {
+    const pt = sampled[i];
+    positionsArr[i * 3] = pt.x;
+    positionsArr[i * 3 + 1] = computeRoadY(pt.x, pt.z);
+    positionsArr[i * 3 + 2] = pt.z;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positionsArr, 3));
+
+  const mat = new THREE.LineBasicMaterial({
+    color: roadColorForHighway(highway),
+    transparent: true,
+    opacity: 0.85
+  });
+
+  const line = new THREE.Line(geo, mat);
+  line.frustumCulled = false;
+  roadGroup.add(line);
+  roadEntries.push({ line, sampled });
+}
+
+function updateRoadHeights() {
+  for (const entry of roadEntries) {
+    const posAttr = entry.line.geometry.attributes.position;
+    for (let i = 0; i < entry.sampled.length; i++) {
+      const pt = entry.sampled[i];
+      posAttr.setY(i, computeRoadY(pt.x, pt.z));
+    }
+    posAttr.needsUpdate = true;
+  }
+}
+
+async function loadRoads(url = ROAD_GEOJSON_URL) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Could not load roads GeoJSON: HTTP ${res.status}`);
+  const data = await res.json();
+
+  for (const feature of data.features || []) {
+    const geom = feature.geometry;
+    if (!geom) continue;
+    const highway = feature.properties?.highway;
+
+    if (geom.type === 'LineString') {
+      addRoadLineString(geom.coordinates, highway);
+    } else if (geom.type === 'MultiLineString') {
+      for (const lineCoords of geom.coordinates || []) {
+        addRoadLineString(lineCoords, highway);
+      }
+    }
+  }
+}
+
+await loadRoads();
+
 function makeLabel(text,color){
   const c=document.createElement('canvas');
   c.width=512;c.height=128;
