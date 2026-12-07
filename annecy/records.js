@@ -15,6 +15,7 @@ const blank = () => ({
   tutorialDone: false,
   firstFlightDone: false,
   gameMode: 'landing',
+  soundOn: true,
   landing: blankMode(),   // best = { dist (m), t, outcome, at }, lower dist is better
   endurance: blankMode()  // best = { t (s), outcome, at }, higher t is better
 });
@@ -44,6 +45,7 @@ function sanitise(d) {
   if (!d || typeof d !== 'object') return s;
   s.tutorialDone = d.tutorialDone === true;
   s.firstFlightDone = d.firstFlightDone === true;
+  s.soundOn = d.soundOn !== false;                 // on unless the player turned it off
   s.gameMode = d.gameMode === 'endurance' && s.firstFlightDone ? 'endurance' : 'landing';
   s.landing = cleanMode(d.landing);
   s.endurance = cleanMode(d.endurance);
@@ -93,6 +95,12 @@ export function createRecords() {
       data.firstFlightDone = true;
       save();
       return true;
+    },
+
+    isSoundOn: () => data.soundOn,
+    setSoundOn(on) {
+      data.soundOn = Boolean(on);
+      save();
     },
 
     getGameMode: () => data.gameMode,
