@@ -69,7 +69,8 @@ export function createTutorial({ flight: F, keys, getGameMode, info, onClose }) 
       id: 'thermal', phase: 'flying', button: 'Next',
       title: () => 'Thermals',
       body: () => `<p><b>Thermals</b> are columns of warm air rising from sun-heated ground. Weak ones only slow your sink; strong ones out-climb it. They stop rising at cloud base, around ${info.cloudBase} m. They are in different places every flight.</p>
-                   <p>Fly into one and hold a turn to circle inside it. The readout moves from thermal nearby, to good lift, to thermal centred as you reach the core. The lift is strongest in the middle, so tighten your circle around it.</p>`,
+                   <p>Fly into one and hold a turn to circle inside it. The readout moves from thermal nearby, to good lift, to thermal centred as you reach the core. The lift is strongest in the middle, so tighten your circle around it.</p>
+                   <p>Listen as well as look. The <b>vario</b> beeps while you climb, faster and higher as the lift gets stronger, and ticks softly when you are in lift but still sinking. Press <kbd>V</kbd> to turn sound off.</p>`,
       live: () => {
         const q = inThermal() ? (F.air.thermalQuality ?? 0) : 0;
         if (q > 0.75) return { tone: 'good', text: 'Thermal centred. Keep circling and climb.' };
