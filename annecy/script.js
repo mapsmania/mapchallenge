@@ -10,6 +10,8 @@ import { createPanels } from './ui.js';
 import { createReplay } from './replay.js';
 import { createRoads, loadRoadsGeoJSON } from './roads.js';
 import { createBuildings, loadBuildingsBinary } from './buildings.js';
+import { loadTilesInto } from './tiles.js';
+import { createAudio } from './audio.js';
 
 let birdEvent = null;
 
@@ -65,10 +67,16 @@ const BUILDINGS_URLS = [
   'https://raw.githubusercontent.com/mapsmania/mapchallenge/main/annecy/buildings.bin'
 ];
 const buildingsPromise = loadBuildingsBinary(BUILDINGS_URLS);
-const lakeResponse = await fetch(LAKE_GEOJSON_URL);
-if (!lakeResponse.ok) throw new Error(`Could not load lake GeoJSON: HTTP ${lakeResponse.status}`);
-const LAKE_GEOJSON = await lakeResponse.json();
-if (!LAKE_GEOJSON.features?.length) throw new Error('The lake GeoJSON contains no features.');
+// The lake outline downloads alongside the elevation tiles, roads and buildings; it is awaited
+// further down, once the tiles are in.
+const lakePromise = (async () => {
+  const response = await fetch(LAKE_GEOJSON_URL);
+  if (!response.ok) throw new Error(`Could not load lake GeoJSON: HTTP ${response.status}`);
+  const geojson = await response.json();
+  if (!geojson.features?.length) throw new Error('The lake GeoJSON contains no features.');
+  return geojson;
+})();
+lakePromise.catch(() => {});   // the error is raised where the result is awaited, not as a stray rejection
 
 function extractRings(geojson) {
   const rings = [];
@@ -82,9 +90,6 @@ function extractRings(geojson) {
   }
   return rings;
 }
-
-const lakeRings = extractRings(LAKE_GEOJSON);
-if (!lakeRings.length) throw new Error('No polygon ring found in lake GeoJSON.');
 
 const LAUNCH = { name:'Col de la Forclaz', lon:6.2449192, lat:45.8085314, color:0xff9d45 };
 const LANDING = { name:'Doussard', lon:6.2230868, lat:45.7817662, color:0x37e3e5 };
@@ -186,22 +191,18 @@ const mosaic=document.createElement('canvas');
 mosaic.width=cols*TILE_SIZE;
 mosaic.height=rows*TILE_SIZE;
 const ctx=mosaic.getContext('2d',{willReadFrequently:true});
-let loaded=0;
 
-async function loadTile(x,y){
-  const url=`https://tiles.mapterhorn.com/${ZOOM}/${x}/${y}.webp`;
-  const img=new Image();
-  img.crossOrigin='anonymous';
-  img.src=url;
-  await img.decode();
-  ctx.drawImage(img,(x-xMin)*TILE_SIZE,(y-yMin)*TILE_SIZE,TILE_SIZE,TILE_SIZE);
-  loaded++;
-  loadtext.textContent=`Loading Mapterhorn elevation tiles… ${loaded}/${cols*rows}`;
-}
+// All tiles download at once (and are kept in the browser's cache for the next visit).
+await loadTilesInto(ctx,{
+  zoom:ZOOM,xMin,xMax,yMin,yMax,tileSize:TILE_SIZE,
+  onProgress:(done,total)=>{loadtext.textContent=`Loading Mapterhorn elevation tiles… ${done}/${total}`;}
+});
 
-for(let y=yMin;y<=yMax;y++) {
-  for(let x=xMin;x<=xMax;x++) await loadTile(x,y);
-}
+// The lake outline has been downloading in the background; it should be here by now.
+loadtext.textContent='Loading lake outline…';
+const LAKE_GEOJSON = await lakePromise;
+const lakeRings = extractRings(LAKE_GEOJSON);
+if (!lakeRings.length) throw new Error('No polygon ring found in lake GeoJSON.');
 
 const imageData=ctx.getImageData(0,0,mosaic.width,mosaic.height);
 const pixels=imageData.data;
@@ -671,6 +672,11 @@ let mode='fpv';
 const records=createRecords();
 let gameMode=records.getGameMode();
 
+/* ───────── Sound: vario beeps, wind, landing ───────── */
+const audio=createAudio({enabled:records.isSoundOn()});
+// Browsers only allow audio after a click or key press; any of them will do.
+for(const ev of ['pointerdown','keydown'])addEventListener(ev,()=>audio.unlock(),{capture:true,passive:true});
+
 const panels=createPanels({
   records,
   onModeChange:m=>{if(F.state!=='flying')setGameMode(m);},
@@ -759,6 +765,7 @@ function pickBearing(){
 
 function resetFlight(){
   replay.reset();
+  audio.silence();
   F.state='ready';
   F.x=launchLocal.x;
   F.z=launchLocal.z;
@@ -789,12 +796,14 @@ function launch(){
   $('launch').disabled=true;
   panels.setBusy(true);   // the mode can't change mid-flight
   replay.record(F,true);
+  audio.unlock();
 }
 
 // outcome: 'perfect' | 'good' | 'off-field' | 'landed' | 'splash' | 'crash' | 'oob'
 function finish(title,text,outcome='other',dist=null){
   F.state='ended';
   replay.record(F,true);   // final sample so the replay ends exactly where you did
+  audio.landing(outcome);  // thud, splash or crash (and the wind dies away)
 
   // Switch to the map view to show the completed flight
   setMode('map');
@@ -1069,6 +1078,23 @@ $('buildingsToggle').addEventListener('change',e=>{
   e.target.blur();
 });
 
+/* ───────── Sound toggle ───────── */
+const soundRow=document.createElement('label');
+soundRow.className='hg-check';
+soundRow.innerHTML='<input type="checkbox" id="soundToggle"> Sound <kbd>V</kbd>';
+soundRow.hidden=!(window.AudioContext||window.webkitAudioContext);   // browsers without Web Audio
+buildingsRow.after(soundRow);
+$('soundToggle').checked=records.isSoundOn();
+function setSound(on){
+  audio.setEnabled(on);
+  records.setSoundOn(on);
+  $('soundToggle').checked=on;
+}
+$('soundToggle').addEventListener('change',e=>{
+  setSound(e.target.checked);
+  e.target.blur();   // keep Space for launching
+});
+
 function updateExaggeration(value){
   exaggeration=value;
   const arr=terrainGeometry.attributes.position.array;
@@ -1116,6 +1142,7 @@ addEventListener('keydown',e=>{
     roads.toggle();
     $('roadsToggle').checked=roads.isVisible();
   }
+  if(e.code==='KeyV')setSound(!audio.isEnabled());
   if(e.code==='KeyH'&&buildings.hasBuildings()){   // show / hide the buildings
     buildings.toggle();
     $('buildingsToggle').checked=buildings.isVisible();
@@ -1147,6 +1174,13 @@ function animate(){
   const delta=Math.min(clock.getDelta(),.05);
   stepFlight(delta);
   tutorial.update(delta);
+  audio.update(delta,{
+    state:F.state,
+    speed:F.speed,
+    climb:-F.sinkNet,                  // sinkNet is descent, so negate it for climb rate
+    lift:F.lift,
+    bank:F.bank/FLY.bankMax
+  });
 
   if(birdEvent){
     const active=birdEvent.update(delta);
