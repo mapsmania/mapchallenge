@@ -681,7 +681,7 @@ const panels=createPanels({
   records,
   onModeChange:m=>{if(F.state!=='flying')setGameMode(m);},
   onReplayTutorial:()=>{
-    if(F.state==='ended')resetFlight();
+    if(F.state==='ended')flyAgain();
     tutorial.start();
   }
 });
@@ -719,9 +719,10 @@ function applyGameModeUI(){
 function setGameMode(m){
   if(m==='endurance'&&!records.isEnduranceUnlocked())return;
   if(m===gameMode)return;
+  const wasEnded=F.state==='ended';
   gameMode=m;
   records.setGameMode(m);
-  resetFlight();
+  if(wasEnded)flyAgain();else resetFlight();
   applyGameModeUI();
   if(tutorial.isActive())tutorial.start();   // re-word the open tutorial card for the new mode
 }
@@ -761,6 +762,12 @@ function pickBearing(){
     if(best!==null)break;
   }
   return best??startBearing;
+}
+
+// Start over after a finished flight. finish() leaves the game in map view, so go back to the cockpit.
+function flyAgain(){
+  resetFlight();
+  setMode('fpv');
 }
 
 function resetFlight(){
@@ -1026,7 +1033,7 @@ const replay=createReplay({
   hudIds:['flight','hint'],            // flight instruments aren't meaningful during a replay
   onDeactivate:()=>setMode(mode),      // puts the normal map view back
   onResults:()=>{$('result').style.display='grid';},
-  onAgain:resetFlight
+  onAgain:flyAgain
 });
 
 /* ───────── Roads ───────── */
@@ -1122,7 +1129,7 @@ $('exaggeration').addEventListener('input',e=>{
 });
 
 $('launch').addEventListener('click',launch);
-$('again').addEventListener('click',resetFlight);
+$('again').addEventListener('click',flyAgain);
 $('mapview').addEventListener('click',()=>setMode(mode==='fpv'?'map':'fpv'));
 
 // "Watch flight": hide the result window and play the flight back.
@@ -1135,8 +1142,8 @@ addEventListener('keydown',e=>{
   if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space'].includes(e.code))e.preventDefault();
   keys[e.code]=true;
   if(replay.isActive()&&replay.handleKey(e.code))return;   // Space, arrows, Esc and 1-5 belong to the replay
-  if(e.code==='Space')(F.state==='ready'?launch():F.state==='ended'&&resetFlight());
-  if(e.code==='KeyR')resetFlight();
+  if(e.code==='Space')(F.state==='ready'?launch():F.state==='ended'&&flyAgain());
+  if(e.code==='KeyR')(F.state==='ended'?flyAgain():resetFlight());   // mid-flight R keeps your chosen view
   if(e.code==='KeyM')setMode(mode==='fpv'?'map':'fpv');
   if(e.code==='KeyL'&&roads.hasRoads()){   // show / hide the roads
     roads.toggle();
