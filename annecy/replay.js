@@ -98,7 +98,7 @@ export function createReplay({
       <button type="button" class="hg-btn quiet" data-act="results">Results</button>
       <button type="button" class="hg-btn primary" data-act="again">Fly again</button>
     </div>
-    <p class="hg-replay-tip">Drag to look around · scroll to zoom · Space pause · ← → skip 5 s · 1–5 camera</p>`;
+    <p class="hg-replay-tip"><span class="hg-tip-keys">Drag to look around · scroll to zoom · Space pause · ← → skip 5 s · 1–5 camera</span><span class="hg-tip-touch">Drag to look around · pinch to zoom</span></p>`;
   document.body.appendChild(bar);
 
   const $play = bar.querySelector('[data-act="play"]');
