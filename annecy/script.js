@@ -12,6 +12,7 @@ import { createRoads, loadRoadsGeoJSON } from './roads.js';
 import { createBuildings, loadBuildingsBinary } from './buildings.js';
 import { loadTilesInto } from './tiles.js';
 import { createAudio } from './audio.js';
+import { createTouchControls } from './touch.js';
 
 let birdEvent = null;
 
@@ -677,6 +678,10 @@ const audio=createAudio({enabled:records.isSoundOn()});
 // Browsers only allow audio after a click or key press; any of them will do.
 for(const ev of ['pointerdown','keydown'])addEventListener(ev,()=>audio.unlock(),{capture:true,passive:true});
 
+/* ───────── Touch controls (phones and tablets) ─────────
+   Left / right pads, a LAUNCH button and a ☰ menu. They set the same key flags as the keyboard. */
+const touch=createTouchControls({keys,onLaunch:launch});
+
 const panels=createPanels({
   records,
   onModeChange:m=>{if(F.state!=='flying')setGameMode(m);},
@@ -690,6 +695,7 @@ const tutorial=createTutorial({
   flight:F,
   keys,
   getGameMode:()=>gameMode,
+  getInput:()=>touch.isTouch()?'touch':'keys',
   info:{
     descent:Math.round((launchGround-landingGround)/10)*10,
     lzRadius:FLY.lzRadius,
@@ -699,10 +705,12 @@ const tutorial=createTutorial({
 });
 
 const readyHtml=m=>
-  'READY ON THE RAMP<br><small style="font-size:11px;letter-spacing:.05em">Press LAUNCH or Space</small>'+
+  'READY ON THE RAMP<br><small style="font-size:11px;letter-spacing:.05em">'+(touch.isTouch()?'Tap LAUNCH':'Press LAUNCH or Space')+'</small>'+
   (m==='endurance'
     ?'<br><small style="font-size:11px;letter-spacing:.05em">Endurance: stay airborne as long as you can</small>'
     :'');
+
+touch.onChange(()=>{$('ready').innerHTML=readyHtml(gameMode);});   // wording follows the input in use
 
 function applyGameModeUI(){
   const landing=gameMode==='landing';
@@ -1181,6 +1189,7 @@ function animate(){
   const delta=Math.min(clock.getDelta(),.05);
   stepFlight(delta);
   tutorial.update(delta);
+  touch.update(F.state);   // shows LAUNCH on the ramp and the steering pads in flight
   audio.update(delta,{
     state:F.state,
     speed:F.speed,
