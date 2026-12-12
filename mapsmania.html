@@ -29,24 +29,31 @@
     h1 { margin: 0 0 6px; font-size: 1.6rem; }
     p.subtitle { margin: 0; color: var(--muted); font-size: 0.95rem; }
 
-    /* Month Tabs */
-    .tabs {
+    /* Navigation Bar: Desktop Row vs. Mobile Dropdown */
+    .nav-bar {
       max-width: 1300px;
       margin: 0 auto 24px;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
       border-bottom: 1px solid var(--border);
       padding-bottom: 14px;
     }
+    .tabs {
+      display: flex;
+      flex-wrap: nowrap;
+      gap: 6px;
+      width: 100%;
+    }
     .tab-btn {
+      flex: 1 1 0;
+      min-width: 0;
       background: var(--card);
       color: var(--text);
       border: 1px solid var(--border);
-      padding: 8px 14px;
-      border-radius: 999px;
+      padding: 8px 4px;
+      border-radius: 8px;
       cursor: pointer;
-      font-size: 0.9rem;
+      font-size: 0.85rem;
+      text-align: center;
+      white-space: nowrap;
       transition: 0.15s ease;
     }
     .tab-btn:hover { border-color: var(--accent); }
@@ -55,6 +62,24 @@
       color: #0f172a;
       border-color: var(--accent);
       font-weight: 600;
+    }
+
+    .mobile-select-wrap {
+      display: none;
+    }
+    .mobile-select {
+      width: 100%;
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 1rem;
+    }
+
+    @media (max-width: 640px) {
+      .tabs { display: none; }
+      .mobile-select-wrap { display: block; }
     }
 
     /* GIF Grid */
@@ -115,20 +140,32 @@
     <p class="subtitle">Click any GIF to open the original Maps Mania post.</p>
   </header>
 
-  <nav class="tabs" id="tabs"></nav>
+  <nav class="nav-bar" aria-label="Filter by month">
+    <div class="tabs" id="tabs"></div>
+    <div class="mobile-select-wrap">
+      <label for="mobileMonthSelect" class="status" style="display:block;margin:0 0 6px;">Select month</label>
+      <select id="mobileMonthSelect" class="mobile-select"></select>
+    </div>
+  </nav>
+
   <main class="grid" id="grid"></main>
   <div class="status" id="status">Loading GIFs from Google Sheets...</div>
 
   <script>
     // Paste your "Publish to web" CSV link here:
-    const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRlcM8cU_3tTe6yuUBKIWpSnuhZQu3mcpfDcATtJQA95nBAvyhc8p8uMvJNgQJZMbNO-vETWF8lgOqE/pub?output=csv";
+    const CSV_URL = "YOUR_PUBLISHED_GOOGLE_SHEET_CSV_URL_HERE";
 
-    const MONTH_NAMES = [
+    const SHORT_MONTHS = [
+      "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+    ];
+    const FULL_MONTHS = [
       "January", "February", "March", "April", "May", "June",
       "July", "August", "September", "October", "November", "December"
     ];
 
     const tabsEl = document.getElementById("tabs");
+    const selectEl = document.getElementById("mobileMonthSelect");
     const gridEl = document.getElementById("grid");
     const statusEl = document.getElementById("status");
     let groupedByMonth = {};
@@ -136,7 +173,7 @@
     function formatDate(isoStr) {
       const d = new Date(isoStr);
       if (isNaN(d)) return isoStr;
-      return d.toLocaleDateString("en-US", {
+      return d.toLocaleDateString("en-GB", {
         year: "numeric", month: "short", day: "numeric"
       });
     }
@@ -145,6 +182,9 @@
       document.querySelectorAll(".tab-btn").forEach((btn) => {
         btn.classList.toggle("active", btn.dataset.month === monthKey);
       });
+      if (selectEl.value !== monthKey) {
+        selectEl.value = monthKey;
+      }
 
       const items = groupedByMonth[monthKey] || [];
       gridEl.innerHTML = "";
@@ -184,14 +224,13 @@
 
         data.forEach((row) => {
           if (!row.published || !row.gif_url || !row.post_url) return;
-          // Extract YYYY-MM from ISO timestamp (e.g. "2026-12-12T...")
           const monthKey = row.published.slice(0, 7);
           if (!groupedByMonth[monthKey]) groupedByMonth[monthKey] = [];
           groupedByMonth[monthKey].push(row);
         });
 
-        // Sort months newest-first (2026-12 down to 2026-01)
-        const monthKeys = Object.keys(groupedByMonth).sort().reverse();
+        // Sort ascending: 2026-01 (Jan) through 2026-12 (Dec)
+        const monthKeys = Object.keys(groupedByMonth).sort();
 
         if (!monthKeys.length) {
           statusEl.textContent = "No valid rows found. Check your CSV_URL and column headers.";
@@ -200,17 +239,27 @@
 
         monthKeys.forEach((key) => {
           const monthIndex = parseInt(key.split("-")[1], 10) - 1;
-          const label = `${MONTH_NAMES[monthIndex] || key} (${groupedByMonth[key].length})`;
+          const shortName = SHORT_MONTHS[monthIndex] || key;
+          const fullName = FULL_MONTHS[monthIndex] || key;
+          const count = groupedByMonth[key].length;
 
           const btn = document.createElement("button");
           btn.className = "tab-btn";
           btn.dataset.month = key;
-          btn.textContent = label;
+          btn.textContent = shortName;
+          btn.title = `${fullName} (${count} GIFs)`;
           btn.addEventListener("click", () => renderMonth(key));
           tabsEl.appendChild(btn);
+
+          const opt = document.createElement("option");
+          opt.value = key;
+          opt.textContent = `${fullName} (${count})`;
+          selectEl.appendChild(opt);
         });
 
-        // Load the most recent month by default
+        selectEl.addEventListener("change", (e) => renderMonth(e.target.value));
+
+        // Load January first
         renderMonth(monthKeys[0]);
       },
       error: (err) => {
