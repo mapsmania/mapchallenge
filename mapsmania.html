@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Maps Mania 2026 GIF Archive</title>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+    }
+    header {
+      max-width: 1300px;
+      margin: 0 auto 20px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.6rem; }
+    p.subtitle { margin: 0; color: var(--muted); font-size: 0.95rem; }
+
+    /* Month Tabs */
+    .tabs {
+      max-width: 1300px;
+      margin: 0 auto 24px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 14px;
+    }
+    .tab-btn {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+      font-size: 0.9rem;
+      transition: 0.15s ease;
+    }
+    .tab-btn:hover { border-color: var(--accent); }
+    .tab-btn.active {
+      background: var(--accent);
+      color: #0f172a;
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+
+    /* GIF Grid */
+    .grid {
+      max-width: 1300px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      gap: 20px;
+    }
+    .card {
+      display: flex;
+      flex-direction: column;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      text-decoration: none;
+      color: inherit;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .card:hover {
+      transform: translateY(-3px);
+      border-color: var(--accent);
+    }
+    .card img {
+      width: 100%;
+      height: 210px;
+      object-fit: cover;
+      background: #020617;
+      display: block;
+    }
+    .card-body {
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .card-date {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .card-title {
+      font-size: 1rem;
+      font-weight: 600;
+      line-height: 1.35;
+    }
+    .status {
+      max-width: 1300px;
+      margin: 40px auto;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Maps Mania — 2026 GIF Gallery</h1>
+    <p class="subtitle">Click any GIF to open the original Maps Mania post.</p>
+  </header>
+
+  <nav class="tabs" id="tabs"></nav>
+  <main class="grid" id="grid"></main>
+  <div class="status" id="status">Loading GIFs from Google Sheets...</div>
+
+  <script>
+    // Paste your "Publish to web" CSV link here:
+    const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRlcM8cU_3tTe6yuUBKIWpSnuhZQu3mcpfDcATtJQA95nBAvyhc8p8uMvJNgQJZMbNO-vETWF8lgOqE/pub?output=csv";
+
+    const MONTH_NAMES = [
+      "January", "February", "March", "April", "May", "June",
+      "July", "August", "September", "October", "November", "December"
+    ];
+
+    const tabsEl = document.getElementById("tabs");
+    const gridEl = document.getElementById("grid");
+    const statusEl = document.getElementById("status");
+    let groupedByMonth = {};
+
+    function formatDate(isoStr) {
+      const d = new Date(isoStr);
+      if (isNaN(d)) return isoStr;
+      return d.toLocaleDateString("en-US", {
+        year: "numeric", month: "short", day: "numeric"
+      });
+    }
+
+    function renderMonth(monthKey) {
+      document.querySelectorAll(".tab-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.month === monthKey);
+      });
+
+      const items = groupedByMonth[monthKey] || [];
+      gridEl.innerHTML = "";
+
+      if (!items.length) {
+        statusEl.textContent = "No GIFs found for this month.";
+        statusEl.style.display = "block";
+        return;
+      }
+
+      statusEl.style.display = "none";
+
+      items.forEach((row) => {
+        const link = document.createElement("a");
+        link.className = "card";
+        link.href = row.post_url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+
+        link.innerHTML = `
+          <img src="${row.gif_url}" alt="${row.title.replace(/"/g, "&quot;")}" loading="lazy" />
+          <div class="card-body">
+            <span class="card-date">${formatDate(row.published)}</span>
+            <span class="card-title">${row.title}</span>
+          </div>
+        `;
+        gridEl.appendChild(link);
+      });
+    }
+
+    Papa.parse(CSV_URL, {
+      download: true,
+      header: true,
+      skipEmptyLines: true,
+      complete: ({ data }) => {
+        groupedByMonth = {};
+
+        data.forEach((row) => {
+          if (!row.published || !row.gif_url || !row.post_url) return;
+          // Extract YYYY-MM from ISO timestamp (e.g. "2026-12-12T...")
+          const monthKey = row.published.slice(0, 7);
+          if (!groupedByMonth[monthKey]) groupedByMonth[monthKey] = [];
+          groupedByMonth[monthKey].push(row);
+        });
+
+        // Sort months newest-first (2026-12 down to 2026-01)
+        const monthKeys = Object.keys(groupedByMonth).sort().reverse();
+
+        if (!monthKeys.length) {
+          statusEl.textContent = "No valid rows found. Check your CSV_URL and column headers.";
+          return;
+        }
+
+        monthKeys.forEach((key) => {
+          const monthIndex = parseInt(key.split("-")[1], 10) - 1;
+          const label = `${MONTH_NAMES[monthIndex] || key} (${groupedByMonth[key].length})`;
+
+          const btn = document.createElement("button");
+          btn.className = "tab-btn";
+          btn.dataset.month = key;
+          btn.textContent = label;
+          btn.addEventListener("click", () => renderMonth(key));
+          tabsEl.appendChild(btn);
+        });
+
+        // Load the most recent month by default
+        renderMonth(monthKeys[0]);
+      },
+      error: (err) => {
+        statusEl.textContent = "Failed to load CSV: " + err.message;
+      }
+    });
+  </script>
+</body>
+</html>
