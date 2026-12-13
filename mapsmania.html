@@ -3,7 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Moving Maps: 2026 in Review</title>
+  <title>Moving Maps 2026: The Year in Animated Maps | Maps Mania</title>
+  <meta name="description" content="A year of animated maps from Maps Mania. Browse every GIF from 2026 by month and click through to the original post." />
+  <link rel="canonical" href="https://YOUR-DOMAIN/moving-maps-2026/" />
+
+  <!-- Open Graph / social cards. Replace YOUR-DOMAIN and the og:image with a real, absolute URL (1200x630 works best). -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Moving Maps 2026: The Year in Animated Maps" />
+  <meta property="og:description" content="Every animated map GIF from Maps Mania in 2026, month by month." />
+  <meta property="og:url" content="https://YOUR-DOMAIN/moving-maps-2026/" />
+  <meta property="og:image" content="https://YOUR-DOMAIN/moving-maps-2026/share.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Moving Maps 2026: The Year in Animated Maps" />
+  <meta name="twitter:description" content="Every animated map GIF from Maps Mania in 2026, month by month." />
+  <meta name="twitter:image" content="https://YOUR-DOMAIN/moving-maps-2026/share.png" />
+
   <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
   <style>
     :root {
@@ -22,26 +36,56 @@
       color: var(--text);
       padding: 24px;
     }
-    header {
-      max-width: 1300px;
-      margin: 0 auto 20px;
-    }
-    h1 { margin: 0 0 6px; font-size: 1.6rem; }
-    p.subtitle { margin: 0; color: var(--muted); font-size: 0.95rem; }
+    a { color: var(--accent); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-    /* Navigation Bar: Desktop Row vs. Mobile Dropdown */
+    header { max-width: 1300px; margin: 0 auto 20px; }
+    h1 { margin: 0 0 8px; font-size: 1.8rem; }
+    .intro { margin: 0 0 14px; color: var(--muted); font-size: 1rem; line-height: 1.55; max-width: 70ch; }
+    .header-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .btn {
+      display: inline-block;
+      background: var(--accent);
+      color: #0f172a;
+      border: 1px solid var(--accent);
+      padding: 9px 16px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .btn.secondary { background: transparent; color: var(--text); border-color: var(--border); font-weight: 500; }
+    .btn.secondary:hover { border-color: var(--accent); }
+
+    /* Toolbar: search + random */
+    .toolbar {
+      max-width: 1300px;
+      margin: 0 auto 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .search {
+      flex: 1 1 240px;
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 1rem;
+      font-family: inherit;
+    }
+
+    /* Navigation */
     .nav-bar {
       max-width: 1300px;
       margin: 0 auto 24px;
       border-bottom: 1px solid var(--border);
       padding-bottom: 14px;
     }
-    .tabs {
-      display: flex;
-      flex-wrap: nowrap;
-      gap: 6px;
-      width: 100%;
-    }
+    .tabs { display: flex; flex-wrap: nowrap; gap: 6px; width: 100%; }
     .tab-btn {
       flex: 1 1 0;
       min-width: 0;
@@ -52,21 +96,17 @@
       border-radius: 8px;
       cursor: pointer;
       font-size: 0.85rem;
+      font-family: inherit;
       text-align: center;
       white-space: nowrap;
       transition: 0.15s ease;
     }
     .tab-btn:hover { border-color: var(--accent); }
-    .tab-btn.active {
-      background: var(--accent);
-      color: #0f172a;
-      border-color: var(--accent);
-      font-weight: 600;
-    }
+    .tab-btn.active { background: var(--accent); color: #0f172a; border-color: var(--accent); font-weight: 600; }
+    .tab-btn .count { font-size: 0.7rem; opacity: 0.7; margin-left: 2px; }
 
-    .mobile-select-wrap {
-      display: none;
-    }
+    .mobile-select-wrap { display: none; }
+    .mobile-select-wrap label { display: block; margin: 0 0 6px; color: var(--muted); font-size: 0.9rem; }
     .mobile-select {
       width: 100%;
       background: var(--card);
@@ -76,13 +116,23 @@
       padding: 10px 12px;
       font-size: 1rem;
     }
-
     @media (max-width: 640px) {
       .tabs { display: none; }
       .mobile-select-wrap { display: block; }
     }
 
-    /* GIF Grid */
+    .month-heading {
+      max-width: 1300px;
+      margin: 0 auto 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .month-heading h2 { margin: 0; font-size: 1.25rem; }
+
+    /* Grid */
     .grid {
       max-width: 1300px;
       margin: 0 auto;
@@ -101,169 +151,300 @@
       color: inherit;
       transition: transform 0.15s ease, border-color 0.15s ease;
     }
-    .card:hover {
-      transform: translateY(-3px);
-      border-color: var(--accent);
-    }
+    .card:hover { transform: translateY(-3px); border-color: var(--accent); }
     .card img {
       width: 100%;
-      height: 210px;
+      aspect-ratio: 10 / 7;
       object-fit: cover;
       background: #020617;
       display: block;
     }
-    .card-body {
-      padding: 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-    .card-date {
-      font-size: 0.78rem;
-      color: var(--muted);
-    }
-    .card-title {
-      font-size: 1rem;
-      font-weight: 600;
-      line-height: 1.35;
-    }
-    .status {
+    .card-body { padding: 14px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+    .card-date { font-size: 0.78rem; color: var(--muted); }
+    .card-title { font-size: 1rem; font-weight: 600; line-height: 1.35; }
+    .card-cta { margin-top: auto; padding-top: 6px; font-size: 0.85rem; color: var(--accent); }
+
+    .status { max-width: 1300px; margin: 40px auto; color: var(--muted); }
+    footer {
       max-width: 1300px;
-      margin: 40px auto;
+      margin: 48px auto 0;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
       color: var(--muted);
+      font-size: 0.9rem;
+      line-height: 1.6;
+    }
+    .visually-hidden {
+      position: absolute; width: 1px; height: 1px; overflow: hidden;
+      clip: rect(0 0 0 0); white-space: nowrap;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .card, .tab-btn { transition: none; }
+      .card:hover { transform: none; }
     }
   </style>
 </head>
 <body>
   <header>
-    <h1>Maps Mania — 2026 GIF Gallery</h1>
-    <p class="subtitle">Click any GIF to open the original Maps Mania post.</p>
+    <h1>Moving Maps: 2026 in Review</h1>
+    <p class="intro">
+      Maps Mania has been sharing the best interactive and animated maps on the web for years.
+      Here is every animated map from 2026, month by month. Click any GIF to read the full post
+      and find the original map.
+    </p>
+    <div class="header-actions">
+      <a class="btn" id="homeLink" href="#">Visit Maps Mania</a>
+      <button class="btn secondary" id="randomBtn" type="button">Surprise me</button>
+      <button class="btn secondary" id="copyBtn" type="button">Copy link to this view</button>
+    </div>
   </header>
 
+  <div class="toolbar">
+    <label class="visually-hidden" for="search">Search map titles</label>
+    <input class="search" id="search" type="search" placeholder="Search all 2026 maps (e.g. rivers, election, Mars)" />
+  </div>
+
   <nav class="nav-bar" aria-label="Filter by month">
-    <div class="tabs" id="tabs"></div>
+    <div class="tabs" id="tabs" role="tablist"></div>
     <div class="mobile-select-wrap">
-      <label for="mobileMonthSelect" class="status" style="display:block;margin:0 0 6px;">Select month</label>
+      <label for="mobileMonthSelect">Select month</label>
       <select id="mobileMonthSelect" class="mobile-select"></select>
     </div>
   </nav>
 
+  <div class="month-heading">
+    <h2 id="viewTitle" aria-live="polite"></h2>
+  </div>
+
   <main class="grid" id="grid"></main>
-  <div class="status" id="status">Loading GIFs from Google Sheets...</div>
+  <div class="status" id="status" role="status">Loading GIFs...</div>
+  <noscript><div class="status">This page needs JavaScript to show the GIFs. You can browse all posts directly at Maps Mania.</div></noscript>
+
+  <footer>
+    <p>
+      Enjoyed these? Maps Mania publishes new maps every week.
+      <a id="footerLink" href="#">Read the latest posts</a>.
+    </p>
+  </footer>
 
   <script>
-    // Paste your "Publish to web" CSV link here:
+    // ---- Configuration -------------------------------------------------
     const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRlcM8cU_3tTe6yuUBKIWpSnuhZQu3mcpfDcATtJQA95nBAvyhc8p8uMvJNgQJZMbNO-vETWF8lgOqE/pub?output=csv";
+    const YEAR = 2026;
+    const BLOG_URL = "https://googlemapsmania.blogspot.com/";   // check this is your preferred home URL
+    const UTM = "utm_source=moving-maps-" + YEAR + "&utm_medium=review&utm_campaign=year-in-review";
+    // ---------------------------------------------------------------------
 
-    const SHORT_MONTHS = [
-      "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
-    ];
-    const FULL_MONTHS = [
-      "January", "February", "March", "April", "May", "June",
-      "July", "August", "September", "October", "November", "December"
-    ];
+    const SHORT_MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+    const FULL_MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 
     const tabsEl = document.getElementById("tabs");
     const selectEl = document.getElementById("mobileMonthSelect");
     const gridEl = document.getElementById("grid");
     const statusEl = document.getElementById("status");
-    let groupedByMonth = {};
+    const titleEl = document.getElementById("viewTitle");
+    const searchEl = document.getElementById("search");
+    const copyBtn = document.getElementById("copyBtn");
 
-    function formatDate(isoStr) {
-      const d = new Date(isoStr);
-      if (isNaN(d)) return isoStr;
-      return d.toLocaleDateString("en-GB", {
-        year: "numeric", month: "short", day: "numeric"
-      });
+    let groupedByMonth = {};
+    let allRows = [];
+    let monthKeys = [];
+    let currentKey = null;
+
+    document.title = "Moving Maps " + YEAR + ": The Year in Animated Maps | Maps Mania";
+    document.querySelector("h1").textContent = "Moving Maps: " + YEAR + " in Review";
+    const homeHref = withUtm(BLOG_URL);
+    document.getElementById("homeLink").href = homeHref;
+    document.getElementById("footerLink").href = homeHref;
+
+    function withUtm(url) {
+      try {
+        const u = new URL(url);
+        UTM.split("&").forEach((pair) => {
+          const [k, v] = pair.split("=");
+          if (!u.searchParams.has(k)) u.searchParams.set(k, v);
+        });
+        return u.toString();
+      } catch (e) {
+        return url;
+      }
     }
 
-    function renderMonth(monthKey) {
-      document.querySelectorAll(".tab-btn").forEach((btn) => {
-        btn.classList.toggle("active", btn.dataset.month === monthKey);
-      });
-      if (selectEl.value !== monthKey) {
-        selectEl.value = monthKey;
-      }
+    function formatDate(isoStr) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoStr || "");
+      if (!m) return isoStr || "";
+      // Parse parts directly so the day never shifts with the viewer's timezone
+      const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+      return d.toLocaleDateString("en-GB", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
+    }
 
-      const items = groupedByMonth[monthKey] || [];
-      gridEl.innerHTML = "";
+    function makeCard(row) {
+      const link = document.createElement("a");
+      link.className = "card";
+      link.href = withUtm(row.post_url);
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
 
-      if (!items.length) {
-        statusEl.textContent = "No GIFs found for this month.";
+      const img = document.createElement("img");
+      img.src = row.gif_url;
+      img.alt = row.title;
+      img.loading = "lazy";
+      img.decoding = "async";
+      img.addEventListener("error", () => { img.style.visibility = "hidden"; });
+
+      const body = document.createElement("div");
+      body.className = "card-body";
+
+      const date = document.createElement("span");
+      date.className = "card-date";
+      date.textContent = formatDate(row.published);
+
+      const title = document.createElement("span");
+      title.className = "card-title";
+      title.textContent = row.title;
+
+      const cta = document.createElement("span");
+      cta.className = "card-cta";
+      cta.textContent = "Read the post on Maps Mania \u2192";
+
+      body.append(date, title, cta);
+      link.append(img, body);
+      return link;
+    }
+
+    function showRows(rows, emptyMsg) {
+      gridEl.replaceChildren();
+      if (!rows.length) {
+        statusEl.textContent = emptyMsg;
         statusEl.style.display = "block";
         return;
       }
-
       statusEl.style.display = "none";
+      rows.forEach((row) => gridEl.appendChild(makeCard(row)));
+    }
 
-      items.forEach((row) => {
-        const link = document.createElement("a");
-        link.className = "card";
-        link.href = row.post_url;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-
-        link.innerHTML = `
-          <img src="${row.gif_url}" alt="${row.title.replace(/"/g, "&quot;")}" loading="lazy" />
-          <div class="card-body">
-            <span class="card-date">${formatDate(row.published)}</span>
-            <span class="card-title">${row.title}</span>
-          </div>
-        `;
-        gridEl.appendChild(link);
+    function setActive(monthKey) {
+      document.querySelectorAll(".tab-btn").forEach((btn) => {
+        const on = btn.dataset.month === monthKey;
+        btn.classList.toggle("active", on);
+        btn.setAttribute("aria-selected", on ? "true" : "false");
+        btn.tabIndex = on ? 0 : -1;
       });
+      if (monthKey && selectEl.value !== monthKey) selectEl.value = monthKey;
+    }
+
+    function monthName(key) {
+      return FULL_MONTHS[parseInt(key.split("-")[1], 10) - 1] || key;
+    }
+
+    function renderMonth(monthKey, updateHash = true) {
+      if (!groupedByMonth[monthKey]) monthKey = monthKeys[0];
+      currentKey = monthKey;
+      searchEl.value = "";
+      setActive(monthKey);
+      const items = groupedByMonth[monthKey] || [];
+      titleEl.textContent = monthName(monthKey) + " " + YEAR + " (" + items.length + " maps)";
+      showRows(items, "No GIFs found for this month.");
+      if (updateHash) history.replaceState(null, "", "#" + monthKey);
+    }
+
+    function renderSearch(query) {
+      const q = query.trim().toLowerCase();
+      if (!q) { renderMonth(currentKey || monthKeys[0]); return; }
+      const hits = allRows.filter((r) => r.title.toLowerCase().includes(q));
+      setActive(null);
+      titleEl.textContent = hits.length + " result" + (hits.length === 1 ? "" : "s") + " for \u201c" + query.trim() + "\u201d";
+      showRows(hits, "No maps match that search. Try a shorter word.");
+    }
+
+    function route() {
+      const key = location.hash.slice(1);
+      renderMonth(groupedByMonth[key] ? key : monthKeys[0], false);
+    }
+
+    function init(data) {
+      groupedByMonth = {};
+      allRows = [];
+      data.forEach((row) => {
+        if (!row.published || !row.gif_url || !row.post_url) return;
+        row.title = (row.title || "Untitled map").trim();
+        const key = row.published.slice(0, 7);
+        if (!groupedByMonth[key]) groupedByMonth[key] = [];
+        groupedByMonth[key].push(row);
+        allRows.push(row);
+      });
+
+      monthKeys = Object.keys(groupedByMonth).sort();
+      if (!monthKeys.length) {
+        statusEl.textContent = "No valid rows found. Check the CSV link and the column headers (published, title, gif_url, post_url).";
+        return;
+      }
+
+      monthKeys.forEach((key) => {
+        const idx = parseInt(key.split("-")[1], 10) - 1;
+        const count = groupedByMonth[key].length;
+
+        const btn = document.createElement("button");
+        btn.className = "tab-btn";
+        btn.type = "button";
+        btn.setAttribute("role", "tab");
+        btn.dataset.month = key;
+        btn.append(SHORT_MONTHS[idx] || key);
+        const c = document.createElement("span");
+        c.className = "count";
+        c.textContent = count;
+        btn.appendChild(c);
+        btn.title = FULL_MONTHS[idx] + " (" + count + " GIFs)";
+        btn.addEventListener("click", () => renderMonth(key));
+        tabsEl.appendChild(btn);
+
+        const opt = document.createElement("option");
+        opt.value = key;
+        opt.textContent = FULL_MONTHS[idx] + " (" + count + ")";
+        selectEl.appendChild(opt);
+      });
+
+      selectEl.addEventListener("change", (e) => renderMonth(e.target.value));
+      window.addEventListener("hashchange", route);
+
+      // Arrow keys move between months (not while typing in a field)
+      document.addEventListener("keydown", (e) => {
+        if (/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        const i = monthKeys.indexOf(currentKey);
+        if (i < 0) return;
+        const next = monthKeys[i + (e.key === "ArrowRight" ? 1 : -1)];
+        if (next) renderMonth(next);
+      });
+
+      searchEl.addEventListener("input", () => renderSearch(searchEl.value));
+
+      document.getElementById("randomBtn").addEventListener("click", () => {
+        const row = allRows[Math.floor(Math.random() * allRows.length)];
+        window.open(withUtm(row.post_url), "_blank", "noopener");
+      });
+
+      copyBtn.addEventListener("click", async () => {
+        const url = location.href;
+        try {
+          await navigator.clipboard.writeText(url);
+          copyBtn.textContent = "Link copied";
+        } catch (e) {
+          copyBtn.textContent = "Press Ctrl+C to copy the address bar";
+        }
+        setTimeout(() => { copyBtn.textContent = "Copy link to this view"; }, 2000);
+      });
+
+      route();
     }
 
     Papa.parse(CSV_URL, {
       download: true,
       header: true,
       skipEmptyLines: true,
-      complete: ({ data }) => {
-        groupedByMonth = {};
-
-        data.forEach((row) => {
-          if (!row.published || !row.gif_url || !row.post_url) return;
-          const monthKey = row.published.slice(0, 7);
-          if (!groupedByMonth[monthKey]) groupedByMonth[monthKey] = [];
-          groupedByMonth[monthKey].push(row);
-        });
-
-        // Sort ascending: 2026-01 (Jan) through 2026-12 (Dec)
-        const monthKeys = Object.keys(groupedByMonth).sort();
-
-        if (!monthKeys.length) {
-          statusEl.textContent = "No valid rows found. Check your CSV_URL and column headers.";
-          return;
-        }
-
-        monthKeys.forEach((key) => {
-          const monthIndex = parseInt(key.split("-")[1], 10) - 1;
-          const shortName = SHORT_MONTHS[monthIndex] || key;
-          const fullName = FULL_MONTHS[monthIndex] || key;
-          const count = groupedByMonth[key].length;
-
-          const btn = document.createElement("button");
-          btn.className = "tab-btn";
-          btn.dataset.month = key;
-          btn.textContent = shortName;
-          btn.title = `${fullName} (${count} GIFs)`;
-          btn.addEventListener("click", () => renderMonth(key));
-          tabsEl.appendChild(btn);
-
-          const opt = document.createElement("option");
-          opt.value = key;
-          opt.textContent = `${fullName} (${count})`;
-          selectEl.appendChild(opt);
-        });
-
-        selectEl.addEventListener("change", (e) => renderMonth(e.target.value));
-
-        // Load January first
-        renderMonth(monthKeys[0]);
-      },
+      complete: ({ data }) => init(data),
       error: (err) => {
-        statusEl.textContent = "Failed to load CSV: " + err.message;
+        statusEl.textContent = "Couldn't load the GIF list (" + err.message + "). Please refresh, or visit Maps Mania directly.";
       }
     });
   </script>
