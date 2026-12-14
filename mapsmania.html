@@ -188,8 +188,8 @@
   <header>
     <h1>Moving Maps: 2026 in Review</h1>
     <p class="intro">
-      Maps Mania has been sharing the best interactive maps on the web for years.
-      Here are some highlights from 2026, month by month. Click any GIF to read the full post
+      Maps Mania has been sharing the best interactive and animated maps on the web for years.
+      Here is every animated map from 2026, month by month. Click any GIF to read the full post
       and find the original map.
     </p>
     <div class="header-actions">
@@ -362,6 +362,47 @@
       renderMonth(groupedByMonth[key] ? key : monthKeys[0], false);
     }
 
+    // ---- All posts from the Blogger feed (used by "Surprise me") ----------
+    // Blogger's JSONP feed works from any domain, with no CORS setup needed.
+    let allPostUrls = [];
+
+    function jsonp(url) {
+      return new Promise((resolve, reject) => {
+        const cb = "__bloggerCb" + Math.random().toString(36).slice(2);
+        const s = document.createElement("script");
+        const done = () => { delete window[cb]; s.remove(); };
+        window[cb] = (data) => { done(); resolve(data); };
+        s.onerror = () => { done(); reject(new Error("feed failed")); };
+        s.src = url + "&alt=json-in-script&callback=" + cb;
+        document.head.appendChild(s);
+      });
+    }
+
+    async function loadAllPosts() {
+      const base = BLOG_URL.replace(/\/?$/, "/") + "feeds/posts/default" +
+        "?published-min=" + YEAR + "-01-01T00:00:00" +
+        "&published-max=" + (YEAR + 1) + "-01-01T00:00:00&max-results=150";
+      try {
+        const urls = [];
+        let start = 1, total = Infinity;
+        while (start <= total && start < 1000) {
+          const data = await jsonp(base + "&start-index=" + start);
+          const feed = data.feed || {};
+          total = parseInt((feed.openSearch$totalResults || {}).$t, 10) || 0;
+          const entries = feed.entry || [];
+          if (!entries.length) break;
+          entries.forEach((e) => {
+            const alt = (e.link || []).find((l) => l.rel === "alternate");
+            if (alt && alt.href) urls.push(alt.href);
+          });
+          start += entries.length;
+        }
+        allPostUrls = urls;
+      } catch (e) {
+        allPostUrls = [];   // button falls back to the GIF posts
+      }
+    }
+
     function init(data) {
       groupedByMonth = {};
       allRows = [];
@@ -420,9 +461,12 @@
       searchEl.addEventListener("input", () => renderSearch(searchEl.value));
 
       document.getElementById("randomBtn").addEventListener("click", () => {
-        const row = allRows[Math.floor(Math.random() * allRows.length)];
-        window.open(withUtm(row.post_url), "_blank", "noopener");
+        // Prefer every 2026 post from the blog feed; fall back to the GIF list
+        const pool = allPostUrls.length ? allPostUrls : allRows.map((r) => r.post_url);
+        const url = pool[Math.floor(Math.random() * pool.length)];
+        window.open(withUtm(url), "_blank", "noopener");
       });
+      loadAllPosts();
 
       copyBtn.addEventListener("click", async () => {
         const url = location.href;
