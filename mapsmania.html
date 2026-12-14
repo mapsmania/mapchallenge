@@ -78,6 +78,9 @@
       font-family: inherit;
     }
 
+    .label-select { flex: 0 1 220px; }
+    .label-select[hidden] { display: none; }
+
     /* Navigation */
     .nav-bar {
       max-width: 1300px;
@@ -202,6 +205,10 @@
   <div class="toolbar">
     <label class="visually-hidden" for="search">Search map titles</label>
     <input class="search" id="search" type="search" placeholder="Search all 2026 maps (e.g. rivers, election, Mars)" />
+    <label class="visually-hidden" for="labelSelect">Filter by label</label>
+    <select class="search label-select" id="labelSelect" hidden>
+      <option value="">All labels</option>
+    </select>
   </div>
 
   <nav class="nav-bar" aria-label="Filter by month">
@@ -337,10 +344,20 @@
       return FULL_MONTHS[parseInt(key.split("-")[1], 10) - 1] || key;
     }
 
+    const labelEl = document.getElementById("labelSelect");
+    let currentLabel = "";
+    let labelSlugs = {};   // slug -> label, for #tag-games style links
+
+    function slugify(s) {
+      return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    }
+
     function renderMonth(monthKey, updateHash = true) {
       if (!groupedByMonth[monthKey]) monthKey = monthKeys[0];
       currentKey = monthKey;
       searchEl.value = "";
+      currentLabel = "";
+      labelEl.value = "";
       setActive(monthKey);
       const items = groupedByMonth[monthKey] || [];
       titleEl.textContent = monthName(monthKey) + " " + YEAR + " (" + items.length + " maps)";
@@ -348,23 +365,65 @@
       if (updateHash) history.replaceState(null, "", "#" + monthKey);
     }
 
-    function renderSearch(query) {
-      const q = query.trim().toLowerCase();
-      if (!q) { renderMonth(currentKey || monthKeys[0]); return; }
-      const hits = allRows.filter((r) => r.title.toLowerCase().includes(q));
+    // Search and label filters work across the whole year and combine with each other
+    function renderFiltered(updateHash = true) {
+      const query = searchEl.value.trim();
+      const q = query.toLowerCase();
+      if (!q && !currentLabel) { renderMonth(currentKey || monthKeys[0]); return; }
+      const hits = allRows.filter((r) =>
+        (!currentLabel || (r.labels || []).includes(currentLabel)) &&
+        (!q || r.title.toLowerCase().includes(q))
+      );
       setActive(null);
-      titleEl.textContent = hits.length + " result" + (hits.length === 1 ? "" : "s") + " for \u201c" + query.trim() + "\u201d";
-      showRows(hits, "No maps match that search. Try a shorter word.");
+      let heading = hits.length + (hits.length === 1 ? " map" : " maps");
+      if (currentLabel) heading += " labelled \u201c" + currentLabel + "\u201d";
+      if (q) heading += " matching \u201c" + query + "\u201d";
+      titleEl.textContent = heading;
+      showRows(hits, "No maps match. Try a shorter search or a different label.");
+      if (updateHash) history.replaceState(null, "", currentLabel ? "#tag-" + slugify(currentLabel) : location.pathname + location.search);
     }
 
     function route() {
       const key = location.hash.slice(1);
+      if (key.startsWith("tag-") && labelSlugs[key.slice(4)]) {
+        currentLabel = labelSlugs[key.slice(4)];
+        labelEl.value = currentLabel;
+        searchEl.value = "";
+        renderFiltered(false);
+        return;
+      }
       renderMonth(groupedByMonth[key] ? key : monthKeys[0], false);
+    }
+
+    // Match feed labels to the GIF posts (by URL path) and fill the dropdown
+    function buildLabelFilter() {
+      const counts = {};
+      allRows.forEach((row) => {
+        row.labels = labelsByPath[pathKey(row.post_url)] || [];
+        row.labels.forEach((l) => { counts[l] = (counts[l] || 0) + 1; });
+      });
+      const names = Object.keys(counts).sort((a, b) => counts[b] - counts[a] || a.localeCompare(b));
+      if (!names.length) return;
+      names.forEach((name) => {
+        labelSlugs[slugify(name)] = name;
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name + " (" + counts[name] + ")";
+        labelEl.appendChild(opt);
+      });
+      labelEl.hidden = false;
+      if (location.hash.startsWith("#tag-")) route();
     }
 
     // ---- All posts from the Blogger feed (used by "Surprise me") ----------
     // Blogger's JSONP feed works from any domain, with no CORS setup needed.
     let allPostUrls = [];
+    let labelsByPath = {};
+
+    // Compare posts by path only, so http/https and blogspot country domains still match
+    function pathKey(url) {
+      try { return new URL(url).pathname.replace(/\/$/, ""); } catch (e) { return url; }
+    }
 
     function jsonp(url) {
       return new Promise((resolve, reject) => {
@@ -393,11 +452,15 @@
           if (!entries.length) break;
           entries.forEach((e) => {
             const alt = (e.link || []).find((l) => l.rel === "alternate");
-            if (alt && alt.href) urls.push(alt.href);
+            if (alt && alt.href) {
+              urls.push(alt.href);
+              labelsByPath[pathKey(alt.href)] = (e.category || []).map((c) => c.term).filter(Boolean);
+            }
           });
           start += entries.length;
         }
         allPostUrls = urls;
+        buildLabelFilter();
       } catch (e) {
         allPostUrls = [];   // button falls back to the GIF posts
       }
@@ -458,7 +521,11 @@
         if (next) renderMonth(next);
       });
 
-      searchEl.addEventListener("input", () => renderSearch(searchEl.value));
+      searchEl.addEventListener("input", () => renderFiltered());
+      labelEl.addEventListener("change", () => {
+        currentLabel = labelEl.value;
+        renderFiltered();
+      });
 
       document.getElementById("randomBtn").addEventListener("click", () => {
         // Prefer every 2026 post from the blog feed; fall back to the GIF list
